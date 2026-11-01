@@ -53,39 +53,34 @@ class DQNAgent:
             return np.random.randint(0, self.nGnbs)
         state = np.reshape(state, (1, -1))
 
-        act_values = self.policy_net.predict(state,verbose=0)
+        act_values = self._q(self.policy_net, state)
         return np.argmax(act_values[0])
-    
+
+    # Q-values for a batch of states. A direct model call avoids the per-call overhead of
+    # predict() (~10 ms per call on one sample), and returns the same values.
+    def _q(self, net, states):
+        return np.asarray(net(states, training=False))
+
+    # Training inputs and targets for a minibatch, as the original per-sample loop built them,
+    # but with one batched call per network instead of 2 * batch_size predict() calls.
+    def _replay_targets(self, minibatch):
+        states = np.array([np.reshape(m[0], (1, -1))[0] for m in minibatch])
+        next_states = np.array([np.reshape(m[3], (1, -1))[0] for m in minibatch])
+        q_values = self._q(self.policy_net, states).copy()
+        q_next = self._q(self.target_net, next_states)
+        for k, (_, action, reward, _, done) in enumerate(minibatch):
+            if done:
+                q_values[k][action] = reward
+            else:
+                q_values[k][action] = reward + self.gamma * np.amax(q_next[k])
+        return states, q_values
 
     # Replay the memory
     def replay(self, batch_size):
         minibatch = random.sample(self.memory, batch_size)
-        states = []
-        q_values = []
         print("epsilon: ", self.epsilon)
-        for state, action, reward, next_state, done in minibatch:
-            
-            # Reshape state to include batch dimension
-            state = np.reshape(state, (1, -1))
-            next_state = np.reshape(next_state, (1, -1))
-            
-            # Get q-values for current state from policy network
-            policy_q_values = self.policy_net.predict(state, verbose=0)
-            
-            # Get q-values for next state from target network
-            target_q_value = self.get_target_q_value(next_state, reward)
-            
-            if done:
-                policy_q_values[0][action] = reward
-            else:
-                policy_q_values[0][action] = target_q_value
-            
-            states.append(state[0])
-            q_values.append(policy_q_values[0])
-
-            
-        # Convert lists to numpy arrays for fitting
-        self.policy_net.fit(np.array(states), np.array(q_values), batch_size=batch_size, epochs=1, verbose=0)
+        states, q_values = self._replay_targets(minibatch)
+        self.policy_net.fit(states, q_values, batch_size=batch_size, epochs=1, verbose=0)
 
         # Decay epsilon
         if self.epsilon > self.epsilon_min:
