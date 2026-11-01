@@ -174,5 +174,5 @@ Caveats: one laptop (Apple Silicon, TF 2.16.1 CPU); a 600-step slice extrapolate
 
 Also on 2026-11-01: `dataset/parameters.json` (needed by `main.py --trace`, not shipped with the Zenodo data)
 was rebuilt by `scripts/make_parameters_json.py`. Six values are derived and checked across all 160 traces;
-the rest are `main.py` defaults for `main.py --simTime 1000 --nUEs 20`. Sources: `dataset/parameters.provenance.md`.
+the rest are `main.py` defaults for `main.py --simTime 1000 --nUEs 20`. Sources: `dataset-parameters.provenance.md` (this folder).
 `run_replay.py` now reads it; the N = 1 replay is byte-identical to the sweep.

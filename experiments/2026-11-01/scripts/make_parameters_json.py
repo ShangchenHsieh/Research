@@ -6,9 +6,10 @@ parameters.json that main.py writes was not kept. This script rebuilds it:
 - values that the traces determine are derived from all traces and checked for consistency;
 - the other values are what main.py (ed7d43c) writes for that command: its defaults, with the same types.
 
-It also writes <out stem>.provenance.md with the source of every value. It reads the traces only.
+It also writes a provenance table (--provenance) with the source of every value. It reads the traces only.
 
-Usage: python make_parameters_json.py --dataset <zenodo>/dataset --out <zenodo>/dataset/parameters.json
+Usage: python make_parameters_json.py --dataset <zenodo>/dataset --out <zenodo>/dataset/parameters.json \
+           --provenance experiments/2026-11-01/dataset-parameters.provenance.md
 """
 from __future__ import annotations
 
@@ -112,6 +113,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dataset", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--provenance", type=Path, required=True, help="Markdown table of value sources")
     args = ap.parse_args()
     params, source = build(args.dataset)
     args.out.write_text(json.dumps(params, indent=4) + "\n")
@@ -119,7 +121,7 @@ def main() -> None:
              f"Rebuilt by `experiments/2026-11-01/scripts/make_parameters_json.py` for `{GENERATION_COMMAND}`.", "",
              "| Key | Value | Source |", "|---|---|---|"]
     lines += [f"| `{k}` | `{json.dumps(v)}` | {source[k]} |" for k, v in params.items()]
-    args.out.with_name(args.out.stem + ".provenance.md").write_text("\n".join(lines) + "\n")
+    args.provenance.write_text("\n".join(lines) + "\n")
     print(json.dumps(params, indent=4))
 
 
