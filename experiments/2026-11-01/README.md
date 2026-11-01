@@ -176,3 +176,37 @@ Also on 2026-11-01: `dataset/parameters.json` (needed by `main.py --trace`, not 
 was rebuilt by `scripts/make_parameters_json.py`. Six values are derived and checked across all 160 traces;
 the rest are `main.py` defaults for `main.py --simTime 1000 --nUEs 20`. Sources: `dataset-parameters.provenance.md` (this folder).
 `run_replay.py` now reads it; the N = 1 replay is byte-identical to the sweep.
+
+## DDQN on the paper's training schedule (2026-11-01, branch `feat/ddqn-paper-schedule`)
+
+Problem [paper §V-A + code]: the paper trains on a 100-fold thinned trace (the first interval of each group of
+100, so 100 entries 10 s apart, replayed in each of 900 episodes), then evaluates on the full trace with online
+learning. The released code trains every episode on all 10,000 intervals (≈ 35 h per run after the `predict()`
+fix), which also makes ε decay and target syncs happen 100× per episode instead of once.
+
+Change:
+- `simulator_gti_dqn.py`: the released training and evaluation loops moved unchanged into `train_agents()` and
+  `evaluate_agents()`; new `thin_dataframes()`. New keyword-only parameters of `simulate_gti_dqn_handover()`:
+  `episodes=900`, `train_stride=1`, `online_eval=True`. The defaults keep the released behaviour for `main.py`.
+- `train_ddqn.py` (new, in `src/`): runs only DDQN on existing traces; refuses to write inside the trace folder.
+- `scripts/summarize.py`: DDQN is the 5th series (palette slots 1–5 validated); x-ticks fixed for sparse sweeps.
+- Tests (`tests/test_ddqn_schedule.py`, no TF): the extracted loops give the same calls, rewards and traces as a
+  copy of the released loops; thinning takes rows 0, s, 2s, …; a stride-10 run trains on 20 of 200 intervals and
+  evaluates on all 200; `main.py`'s positional call still gives 900 full-trace episodes. Suite: 75 + 3 (TF) passed.
+
+Smoke run (3 UEs, 5 episodes, stride 100, seed 0), twice: 144 s each; schedule line in the log "5 episodes x
+100 intervals (stride 100); evaluation on 10000 intervals"; identical results for the same seed; no dataset file
+changed. With only 5 episodes the agents still explore (ε ≈ 0.5–0.9 during evaluation), so the DDQN numbers
+(≈ 8,000 HOs per UE) are not a result.
+
+Commands:
+```bash
+cd ~/Research/5g-handover-sim/handover-simulator/src
+PY=~/Research/experiments/2026-11-01/.venv-tf/bin/python
+# Paper schedule, 10 UEs, online evaluation (Step 2: compare outputs/.../rewards.csv with Fig. 6)
+$PY train_ddqn.py --trace ~/Research/dataset-5g-hetnet-handover-evaluation/dataset \
+    --out ~/Research/experiments/2026-11-01/outputs/sweep/nUE-10 --n-ues 10 --episodes 900 --train-stride 100 --seed 0
+# Then include DDQN in the comparison
+~/Research/experiments/2026-11-01/.venv/bin/python ~/Research/experiments/2026-11-01/scripts/summarize.py \
+    --sweep ~/Research/experiments/2026-11-01/outputs/sweep --out ~/Research/experiments/2026-11-01/outputs/summary
+```
