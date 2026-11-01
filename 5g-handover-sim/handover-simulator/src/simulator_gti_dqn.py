@@ -162,6 +162,14 @@ def evaluate_agents(env, agents, nUEs, episode_rewards, online=True):
 
 
 
+def save_agents(agents, folder):
+    """Save each agent's policy and target weights (agent k -> UE k), with the released file names."""
+    os.makedirs(folder, exist_ok=True)
+    for ue_id, agent in enumerate(agents):
+        agent.policy_net.save_weights(os.path.join(folder, f"agent_model_{ue_id}.weights.h5"))
+        agent.target_net.save_weights(os.path.join(folder, f"agent_target_model_{ue_id}.weights.h5"))
+
+
 def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnbs=int, interval=float ,simDataframes=None ,intervals=None ,scenario=None, packetSize=int, penalty_dict=None, penalty_time=0.1,
                               *, episodes=900, train_stride=1, online_eval=True):
     """Train the multi-agent DDQN, then evaluate it on the full trace.
@@ -205,11 +213,7 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
         print("Training the DQN agents")
         traces = []
         rewards, thr_episode_list, episode_rewards = train_agents(train_env, agents, train_intervals, episodes, nUEs)
-        if not os.path.exists(f"{result_folder_path}/train_results"):
-            os.makedirs(f"{result_folder_path}/train_results")
-        for ue_id in range(nUEs):
-            agents[ue_id].policy_net.save_weights(f"{result_folder_path}/train_results/agent_model_{ue_id}.weights.h5")
-            agents[ue_id].target_net.save_weights(f"{result_folder_path}/train_results/agent_target_model_{ue_id}.weights.h5")
+        save_agents(agents, f"{result_folder_path}/train_results")
             
         # plot average reward over the episodes
         plt.clf()
@@ -269,6 +273,9 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
         print("DQN agents loaded")
     # Evaluation: one pass over the full trace (online learning by default, as released)
     traces = evaluate_agents(env, agents, nUEs, episode_rewards, online=online_eval)
+    if online_eval:
+        # The agents kept learning during evaluation: save the model that produced these results.
+        save_agents(agents, f"{result_folder_path}/train_results/after_eval")
     
     #save the traces
     if not os.path.exists(f"{result_folder_path}/ue-ideal"):
