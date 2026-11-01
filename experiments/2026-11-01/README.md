@@ -210,3 +210,61 @@ $PY train_ddqn.py --trace ~/Research/dataset-5g-hetnet-handover-evaluation/datas
 ~/Research/experiments/2026-11-01/.venv/bin/python ~/Research/experiments/2026-11-01/scripts/summarize.py \
     --sweep ~/Research/experiments/2026-11-01/outputs/sweep --out ~/Research/experiments/2026-11-01/outputs/summary
 ```
+
+## Pre-merge test of the paper schedule: 10 UEs, 900 episodes (2026-11-01)
+
+Ran the "Paper schedule" command above with the branch's `train_ddqn.py` (output `outputs/sweep/nUE-10/`):
+1164 s (19.4 min) in total on the laptop; log: "900 episodes x 100 intervals (stride 100); evaluation on 10000
+intervals, online learning on"; 10 agents' weights saved; dataset unchanged.
+
+Reward curve vs Fig. 6 (`scripts/plot_ddqn_rewards.py`, plot `outputs/ddqn-rewards-nUE10-paper-schedule.png`)
+[data]: 0.650 (episodes 1–10) → 0.651 (10-ep avg at episode 100) → 0.936 (last 10). Paper: 0.28 → 0.32 → ≈ 0.35.
+The shape matches (rise, then plateau); the level is 2–3× higher. Likely cause [ours, not verified]: these are not
+the paper's traces (2026 ns-3.48 port; shuffled gNB geometry/power puts two 53 dBm 28 GHz cells at (0, ±150)), so a
+UE can get close to its 380 Mbit/s nearly everywhere, and reward = throughput / 385 Mbit/s.
+
+N = 10 comparison (`outputs/summary/summary.csv`) [data]:
+
+| N = 10 | A3 | CHO | SBGH | DDQN |
+|---|---|---|---|---|
+| Aggregate throughput (Mbit/s) | 2926 | 2660 | 3324 | 3591 |
+| Worst-UE mean throughput (Mbit/s) | 56 | 56 | 245 | 292 |
+| Saturation loss (%) | 0.05 | 0.06 | 0.00 | 0.00 |
+| Latency (ms) | 20.9 | 21.7 | 18.2 | 20.9 |
+| Handovers per UE (1000 s) | 1 (bug) | 1 (bug) | 0.9 | 1568 |
+| Ping-pong (% of HOs) | 0 | 0 | 0 | 74 |
+
+DDQN wins on throughput by switching cells about every 0.6 s, 74 % of the time back and forth. A handover here
+costs only +20 ms latency and no throughput (see the 10-19 review), so switching is nearly free. The paper reports
+no handover counts. Caveats: one seed; evaluation keeps learning online and runs on the same trajectories the agents
+trained on (their thinned version), so this is not a held-out test.
+
+## Saving and reloading DDQN agents (2026-11-01, branch `feat/ddqn-save-load`)
+
+Gaps fixed [code]: (1) weights were saved only before evaluation, although evaluation keeps learning by default;
+(2) a saved model could not be loaded (`train = 1` hard-coded). One commit per fix, so each can be reverted alone:
+
+| Commit | Change | Revert |
+|---|---|---|
+| `84e8283` | save agents again after online evaluation → `train_results/after_eval/` | `git revert 84e8283` |
+| `6fa848c` | `load_dir` / `train_ddqn.py --load DIR`: skip training, evaluate loaded agents | `git revert 6fa848c` |
+| `64ffffd` | full agent state: Adam optimizer state, ε, replay counter, replay memory (`agent_state_<k>.npz`) | `git revert 64ffffd` |
+
+Saved files per agent k: `agent_model_<k>.weights.h5` (policy + optimizer), `agent_target_model_<k>.weights.h5`,
+`agent_state_<k>.npz`. Models saved by the released code (weights only) still load, with a printed note.
+
+Checks: tests 84 (no TF) + 6 (TF) passed. TF tests: reload restores identical weights, all 14 Adam variables and the
+agent state; one `replay()` after reload gives exactly the same weights as the original; frozen evaluation after
+reload equals frozen evaluation right after training. Real data: smoke model loads (0 training episodes; frozen run
+saves nothing, online run saves `after_eval/`; loaded files unchanged by checksum); train → save → reload chain with
+state; 3 of 10 agents load from the 10-UE model saved without state files.
+Note: after a reload, random draws come from a fresh seed, so online evaluation after a reload is a valid run but
+not bit-identical to continuing in the same process. Frozen evaluation is identical.
+
+Usage (cluster: train there, evaluate later):
+```bash
+PY=~/Research/experiments/2026-11-01/.venv-tf/bin/python
+cd ~/Research/5g-handover-sim/handover-simulator/src
+$PY train_ddqn.py --trace <dataset> --out <run> --n-ues 10                       # train + online eval
+$PY train_ddqn.py --trace <dataset> --out <eval> --load <run>/results/DDQN/train_results --frozen-eval
+```
