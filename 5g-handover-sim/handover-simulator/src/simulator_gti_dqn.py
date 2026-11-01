@@ -170,8 +170,21 @@ def save_agents(agents, folder):
         agent.target_net.save_weights(os.path.join(folder, f"agent_target_model_{ue_id}.weights.h5"))
 
 
+def load_agents(agents, folder):
+    """Load agent k's policy and target weights from UE k's files in `folder` (written by save_agents
+    or by the released code). Raises FileNotFoundError listing every missing file."""
+    paths = [(os.path.join(folder, f"agent_model_{k}.weights.h5"),
+              os.path.join(folder, f"agent_target_model_{k}.weights.h5")) for k in range(len(agents))]
+    missing = [os.path.basename(p) for pair in paths for p in pair if not os.path.isfile(p)]
+    if missing:
+        raise FileNotFoundError(f"saved DDQN model in {folder} lacks: {', '.join(missing)}")
+    for agent, (policy_path, target_path) in zip(agents, paths):
+        agent.policy_net.load_weights(policy_path)
+        agent.target_net.load_weights(target_path)
+
+
 def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnbs=int, interval=float ,simDataframes=None ,intervals=None ,scenario=None, packetSize=int, penalty_dict=None, penalty_time=0.1,
-                              *, episodes=900, train_stride=1, online_eval=True):
+                              *, episodes=900, train_stride=1, online_eval=True, load_dir=None):
     """Train the multi-agent DDQN, then evaluate it on the full trace.
 
     Keyword-only schedule parameters (defaults = released code):
@@ -180,6 +193,10 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
             paper's 100-fold sample (first interval of each group of 100; OJCOMS 2026, Sec. V-A).
         online_eval: True keeps learning during evaluation (released code, paper's online stage);
             False evaluates a frozen, greedy policy.
+        load_dir: None trains (released code). A folder with saved agents (agent_model_<ue>.weights.h5,
+            agent_target_model_<ue>.weights.h5) skips training and evaluates the loaded agents.
+
+    Saved weights: train_results/ after training; train_results/after_eval/ after online evaluation.
     """
     # create result folder if not exists
     result_folder_path = traces_sim_folder + "/results"
@@ -207,7 +224,7 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
     # Initialize lists for interval actions and average rewards    
     episode_rewards = [[] for _ in range(nUEs)]
     # create agents, load the models
-    train = 1
+    train = load_dir is None
     if train:
         agents = [ DQNAgent(nGnbs, env.get_observation(0).shape[0]) for _ in range(nUEs)]
         print("Training the DQN agents")
@@ -266,10 +283,8 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
     else:
         agents = [ DQNAgent(nGnbs, env.get_observation(0).shape[0],epsilon=0.01) for _ in range(nUEs)]
         
-        print("Loading the DQN agents")
-        for ue_id in range(nUEs):
-            agents[ue_id].policy_net.load_weights(f"{result_folder_path}/train_results/agent_model_{ue_id}.weights.h5")
-            agents[ue_id].target_net.load_weights(f"{result_folder_path}/train_results/agent_target_model_{ue_id}.weights.h5")
+        print(f"Loading the DQN agents from {load_dir}")
+        load_agents(agents, load_dir)
         print("DQN agents loaded")
     # Evaluation: one pass over the full trace (online learning by default, as released)
     traces = evaluate_agents(env, agents, nUEs, episode_rewards, online=online_eval)

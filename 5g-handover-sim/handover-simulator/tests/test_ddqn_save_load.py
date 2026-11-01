@@ -31,7 +31,7 @@ class RecordingNet:
 class RecordingAgent(FakeAgent):
     def __init__(self, n_actions, agent_id, log, record, epsilon=0.9):
         super().__init__(n_actions, agent_id, log)
-        self.epsilon, self.replay_counter = epsilon, 0
+        self.epsilon, self.initial_epsilon, self.replay_counter = epsilon, epsilon, 0
         self.policy_net, self.target_net = RecordingNet(record), RecordingNet(record)
 
 
@@ -75,3 +75,49 @@ def test_frozen_evaluation_saves_training_weights_only(scenario, tmp_path, monke
     trained = tmp_path / "results" / "DDQN" / "train_results"
     assert set(record["saved"]) == weight_files(trained, 2)
     assert not (trained / "after_eval").exists()
+
+
+# ---- Task 2: load a saved model ----
+
+def make_saved_model(folder: Path, n: int) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    for k in range(n):
+        (folder / f"agent_model_{k}.weights.h5").write_text("w")
+        (folder / f"agent_target_model_{k}.weights.h5").write_text("w")
+    return folder
+
+
+def test_load_skips_training_frozen(scenario, tmp_path, monkeypatch):
+    model = make_saved_model(tmp_path / "model", 2)
+    record, built = patch_agents(monkeypatch)
+    trained = []
+    monkeypatch.setattr(sgd, "train_agents", lambda *a, **k: trained.append(1))
+    run(scenario, tmp_path / "out", load_dir=str(model), online_eval=False)
+    assert not trained
+    assert set(record["loaded"]) == weight_files(model, 2)
+    assert "saved" not in record  # nothing trained, frozen evaluation: nothing to save
+    assert (tmp_path / "out" / "results" / "DDQN" / "ue-restricted" / "UE-1.csv").is_file()
+
+
+def test_load_then_online_evaluation_saves_after_eval_only(scenario, tmp_path, monkeypatch):
+    model = make_saved_model(tmp_path / "model", 2)
+    record, built = patch_agents(monkeypatch)
+    run(scenario, tmp_path / "out", load_dir=str(model), online_eval=True)
+    assert all(a.initial_epsilon == 0.01 for a in built)  # released load branch
+    after = tmp_path / "out" / "results" / "DDQN" / "train_results" / "after_eval"
+    assert set(record["saved"]) == weight_files(after, 2)
+    assert {p.read_text() for p in model.iterdir()} == {"w"}  # loaded files untouched
+
+
+def test_load_fewer_ues_than_saved(scenario, tmp_path, monkeypatch):
+    model = make_saved_model(tmp_path / "model", 3)
+    record, _ = patch_agents(monkeypatch)
+    run(scenario, tmp_path / "out", n_ues=2, load_dir=str(model), online_eval=False)
+    assert set(record["loaded"]) == weight_files(model, 2)
+
+
+def test_load_missing_file_raises(scenario, tmp_path, monkeypatch):
+    model = make_saved_model(tmp_path / "model", 1)
+    patch_agents(monkeypatch)
+    with pytest.raises(FileNotFoundError, match="agent_model_1.weights.h5"):
+        run(scenario, tmp_path / "out", n_ues=2, load_dir=str(model), online_eval=False)
