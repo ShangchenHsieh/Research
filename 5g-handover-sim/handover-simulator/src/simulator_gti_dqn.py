@@ -23,6 +23,145 @@ os.environ["KERAS_BACKEND"] = "jax"
 ALGORITHM = "DDQN"
 
 
+def thin_dataframes(simDataframes, stride):
+    """Keep the first interval of each consecutive group of `stride` intervals, re-indexed from 0.
+
+    stride=100 gives the paper's "reduced 100-fold sample" used for offline training
+    (Rua-Estevez et al., OJCOMS 2026, Sec. V-A). The input frames are not modified.
+    """
+    return [[df.iloc[::stride].reset_index(drop=True) for df in ue_dfs] for ue_dfs in simDataframes]
+
+
+def train_agents(env, agents, intervals, episodes, nUEs):
+    """Offline training loop of the released code, unchanged. One episode = one pass over `intervals`.
+
+    Returns the per-episode mean reward, the per-episode throughput list and the last
+    episode's per-UE reward lists.
+    """
+    rewards = []
+    thr_episode_list = []
+    episode_rewards = [[] for _ in range(nUEs)]
+    for e in range(episodes):
+
+        env.reset()
+        episode_rewards = [[] for _ in range(nUEs)]
+        episode_traces = []
+
+        for i,_ in enumerate(intervals):
+            # Initialize lists for observations, actions and next observations
+            observations, actions, next_observations = [], [], []
+
+            for ue_id in range(nUEs):
+                # Get the current interval and observation for the current UE
+                observation = env.get_observation(ue_id)
+
+                # Select an action using the DQN agent and set the action in the environment
+                action = agents[ue_id].act(observation)
+                env.set_action(ue_id, action)
+
+                # Append to the lists
+                observations.append(observation)
+                actions.append(action)
+            # Step the environment once, outside of the UEs loop
+            env.step()
+
+
+            for ue_id in range(nUEs):
+                # Get the next observation for the current UE and the reward
+                next_observation = env.get_observation(ue_id)
+                reward = env.get_reward(ue_id)
+
+                # Append to the lists and the episode rewards
+                next_observations.append(next_observation)
+                episode_rewards[ue_id].append(reward)
+
+                # Remember the state, action, reward, next state, and done
+                agents[ue_id].remember(observations[ue_id], actions[ue_id], reward, next_observations[ue_id], False)
+
+                # Each 32 samples replay the memory
+                if i % 100 == 0 and len(agents[ue_id].memory) > 100:
+                    agents[ue_id].replay(100)
+
+                # Check if the episode is done
+                done = env.is_done()
+
+                # Reset the environment if done
+                if done:
+                    env.reset()
+                    break
+        episode_mean_reward = np.mean([np.mean(rewards) for rewards in episode_rewards])
+        print(f"Episode {e} - Interval {i} - Mean Reward: {episode_mean_reward}")
+        rewards.append(episode_mean_reward)
+
+        thr_episode = np.mean([sum(interval[ue]["Throughput"] for ue in range(nUEs)) for interval in episode_traces])
+        thr_episode_list.append(thr_episode)
+    return rewards, thr_episode_list, episode_rewards
+
+
+def evaluate_agents(env, agents, nUEs, episode_rewards, online=True):
+    """Evaluation pass of the released code over the whole trace of `env`.
+
+    online=True (released code, paper's online stage): the agents keep storing experience and
+    training while they run. online=False (frozen policy): greedy actions (epsilon 0), no
+    remember(), no replay(). Rewards are appended to `episode_rewards`, as in the released code.
+    Returns the recorded per-UE traces.
+    """
+    if not online:
+        for agent in agents:
+            agent.epsilon = 0.0
+    env.reset()
+
+    env.start_trace_recording()
+    # execute one episode to save the traces
+    while not env.is_done():
+        observations, actions, next_observations = [], [], []
+        i,_ = env.get_current_interval()
+        for ue_id in range(nUEs):
+            # Get the current interval and observation for the current UE
+            observation = env.get_observation(ue_id)
+
+            # Select an action using the DQN agent and set the action in the environment
+            action = agents[ue_id].act(observation)
+            env.set_action(ue_id, action)
+
+            # Append to the lists
+            observations.append(observation)
+            actions.append(action)
+
+        # Step the environment once, outside of the UEs loop
+        env.step()
+
+        for ue_id in range(nUEs):
+            # Get the next observation for the current UE and the reward
+            next_observation = env.get_observation(ue_id)
+            reward = env.get_reward(ue_id)
+
+            # Append to the lists and the episode rewards
+            next_observations.append(next_observation)
+            episode_rewards[ue_id].append(reward)
+
+            # Check if the episode is done
+            done = env.is_done()
+
+            if online:
+                # Remember the state, action, reward, next state, and done
+                agents[ue_id].remember(observations[ue_id], actions[ue_id], reward, next_observations[ue_id], done)
+
+                # Each 32 samples replay the memory
+                if i % 100 == 0 and len(agents[ue_id].memory) > 100:
+                    agents[ue_id].replay(100)
+
+        done = env.is_done()
+
+        # Reset the environment if done
+        if done:
+            env.reset()
+            break
+    env.stop_trace_recording()
+    return env.get_traces()
+
+
+
 def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnbs=int, interval=float ,simDataframes=None ,intervals=None ,scenario=None, packetSize=int, penalty_dict=None, penalty_time=0.1):
     # create result folder if not exists
     result_folder_path = traces_sim_folder + "/results"
@@ -46,67 +185,10 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
     if train:
         agents = [ DQNAgent(nGnbs, env.get_observation(0).shape[0]) for _ in range(nUEs)]
         print("Training the DQN agents")
-        rewards = []
         traces = []
-        thr_episode_list = []
-        
-        for e in range(900):
-
-            env.reset()
-            episode_rewards = [[] for _ in range(nUEs)]
-            episode_traces = []
-
-            for i,_ in enumerate(intervals):
-                # Initialize lists for observations, actions and next observations
-                observations, actions, next_observations = [], [], []
-
-                for ue_id in range(nUEs):
-                    # Get the current interval and observation for the current UE
-                    observation = env.get_observation(ue_id)
-
-                    # Select an action using the DQN agent and set the action in the environment
-                    action = agents[ue_id].act(observation)
-                    env.set_action(ue_id, action)
-
-                    # Append to the lists
-                    observations.append(observation)
-                    actions.append(action)
-                # Step the environment once, outside of the UEs loop
-                env.step()
-
-
-                for ue_id in range(nUEs):
-                    # Get the next observation for the current UE and the reward
-                    next_observation = env.get_observation(ue_id)
-                    reward = env.get_reward(ue_id)
-
-                    # Append to the lists and the episode rewards
-                    next_observations.append(next_observation)
-                    episode_rewards[ue_id].append(reward)
-                    
-                    # Remember the state, action, reward, next state, and done
-                    agents[ue_id].remember(observations[ue_id], actions[ue_id], reward, next_observations[ue_id], False)
-                    
-                    # Each 32 samples replay the memory
-                    if i % 100 == 0 and len(agents[ue_id].memory) > 100: 
-                        agents[ue_id].replay(100)
-
-                    # Check if the episode is done
-                    done = env.is_done()
-
-                    # Reset the environment if done
-                    if done:
-                        env.reset()
-                        break
-            episode_mean_reward = np.mean([np.mean(rewards) for rewards in episode_rewards])
-            print(f"Episode {e} - Interval {i} - Mean Reward: {episode_mean_reward}")
-            rewards.append(episode_mean_reward)
-            # save model
-            if not os.path.exists(f"{result_folder_path}/train_results"):
-                os.makedirs(f"{result_folder_path}/train_results")
-                
-            thr_episode = np.mean([sum(interval[ue]["Throughput"] for ue in range(nUEs)) for interval in episode_traces])
-            thr_episode_list.append(thr_episode)
+        rewards, thr_episode_list, episode_rewards = train_agents(env, agents, intervals, 900, nUEs)
+        if not os.path.exists(f"{result_folder_path}/train_results"):
+            os.makedirs(f"{result_folder_path}/train_results")
         for ue_id in range(nUEs):
             agents[ue_id].policy_net.save_weights(f"{result_folder_path}/train_results/agent_model_{ue_id}.weights.h5")
             agents[ue_id].target_net.save_weights(f"{result_folder_path}/train_results/agent_target_model_{ue_id}.weights.h5")
@@ -167,61 +249,8 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
             agents[ue_id].policy_net.load_weights(f"{result_folder_path}/train_results/agent_model_{ue_id}.weights.h5")
             agents[ue_id].target_net.load_weights(f"{result_folder_path}/train_results/agent_target_model_{ue_id}.weights.h5")
         print("DQN agents loaded")
-    # Reset the environment
-    
-    env.reset()
-    
-    env.start_trace_recording()
-    # execute one episode to save the traces
-    while not env.is_done():
-        observations, actions, next_observations = [], [], []
-        i,_ = env.get_current_interval()
-        for ue_id in range(nUEs):
-            # Get the current interval and observation for the current UE
-            observation = env.get_observation(ue_id)
-
-            # Select an action using the DQN agent and set the action in the environment
-            action = agents[ue_id].act(observation)
-            env.set_action(ue_id, action)
-
-            # Append to the lists
-            observations.append(observation)
-            actions.append(action)
-
-        # Step the environment once, outside of the UEs loop
-        env.step()
-        
-        for ue_id in range(nUEs):
-            # Get the next observation for the current UE and the reward
-            next_observation = env.get_observation(ue_id)
-            reward = env.get_reward(ue_id)
-
-            # Append to the lists and the episode rewards
-            next_observations.append(next_observation)
-            episode_rewards[ue_id].append(reward)
-
-            
-            # Check if the episode is done
-            done = env.is_done()
-            
-            # Remember the state, action, reward, next state, and done
-            agents[ue_id].remember(observations[ue_id], actions[ue_id], reward, next_observations[ue_id], done)
-            
-            # Each 32 samples replay the memory
-            if i % 100 == 0 and len(agents[ue_id].memory) > 100: 
-                agents[ue_id].replay(100)
-            
-
-
-        done = env.is_done()
-
-        # Reset the environment if done
-        if done:
-            env.reset()
-            break
-    env.stop_trace_recording()
-    # save the traces
-    traces = env.get_traces()
+    # Evaluation: one pass over the full trace (online learning, as released)
+    traces = evaluate_agents(env, agents, nUEs, episode_rewards, online=True)
     
     #save the traces
     if not os.path.exists(f"{result_folder_path}/ue-ideal"):
