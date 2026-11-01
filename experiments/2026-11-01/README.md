@@ -126,7 +126,7 @@ no information on this dataset with the released code.
 
 ## DDQN training time, released code (2026-11-01, Part B task B1)
 
-Tool: `5g-handover-sim/.claude/worktrees/perf-replay-ddqn-runtime/handover-simulator/tools/bench_ddqn_training.py`
+Tool: `5g-handover-sim/handover-simulator/tools/bench_ddqn_training.py` (branch `perf/replay-ddqn-runtime`)
 (the released training loop from `simulator_gti_dqn.py:52-90` with timers). Env: `.venv-tf` (Python 3.12.15,
 TF 2.16.1, Keras 3.3.3: the repo pins). Run: 10 UEs (paper u = 10), 2 episodes × 300 steps, seed 0, on the
 released `src/` (identical to `ed7d43c`). Output: `outputs/ddqn-timing/before.json` (+ `.log`).
@@ -142,5 +142,9 @@ Extrapolated to one training run, 10 UEs, released ε schedule [ours: extrapolat
 | Released code: 900 episodes × 10,000 steps | 33.2 days | 11.8 h | 10.7 days | 21.9 days | 98.5 % |
 | Paper (Table 6): 900 episodes × 100 steps | 7.5 h | 7 min | 2.1 h | 5.3 h | 98.4 % |
 
-Not yet measured: the saving from the DQN fast path (Task B2/B3). Code edits are on hold: on 2026-11-01 at about
-12:50, `5g-handover-sim/.git` was deleted (not by this session), together with branch `perf/replay-ddqn-runtime`.
+Not yet measured: the saving from the DQN fast path (Task B2/B3).
+
+Repository note (2026-11-01): Sean removed `5g-handover-sim/.git` on purpose. `~/Research` is now the only
+repository (first commit `afe4477`), and the simulator is vendored at upstream `ed7d43c`. The performance work is on
+branch `perf/replay-ddqn-runtime` of `~/Research`. The timing harness is at
+`5g-handover-sim/handover-simulator/tools/bench_ddqn_training.py` on that branch.
