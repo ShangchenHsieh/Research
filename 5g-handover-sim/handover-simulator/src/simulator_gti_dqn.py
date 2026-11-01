@@ -162,12 +162,34 @@ def evaluate_agents(env, agents, nUEs, episode_rewards, online=True):
 
 
 
+def _state_path(folder, ue_id):
+    return os.path.join(folder, f"agent_state_{ue_id}.npz")
+
+
 def save_agents(agents, folder):
-    """Save each agent's policy and target weights (agent k -> UE k), with the released file names."""
+    """Save each agent (agent k -> UE k): policy and target weights with the released file names
+    (the policy file includes the Adam optimizer state), plus agent_state_<k>.npz with epsilon,
+    the replay counter and the replay memory, so a reloaded agent continues where it stopped."""
     os.makedirs(folder, exist_ok=True)
     for ue_id, agent in enumerate(agents):
         agent.policy_net.save_weights(os.path.join(folder, f"agent_model_{ue_id}.weights.h5"))
         agent.target_net.save_weights(os.path.join(folder, f"agent_target_model_{ue_id}.weights.h5"))
+        memory = list(agent.memory)
+        np.savez(_state_path(folder, ue_id),
+                 epsilon=np.float64(agent.epsilon),
+                 replay_counter=np.int64(getattr(agent, "replay_counter", 0)),
+                 states=np.array([m[0] for m in memory]),
+                 actions=np.array([m[1] for m in memory], dtype=np.int64),
+                 rewards=np.array([m[2] for m in memory], dtype=np.float64),
+                 next_states=np.array([m[3] for m in memory]),
+                 dones=np.array([m[4] for m in memory], dtype=bool))
+
+
+def _build_optimizer(net):
+    """Build a Keras optimizer before load_weights, so its saved variables (Adam moments) are restored."""
+    optimizer = getattr(net, "optimizer", None)
+    if optimizer is not None and hasattr(optimizer, "build") and not getattr(optimizer, "built", False):
+        optimizer.build(net.trainable_variables)
 
 
 def load_agents(agents, folder):
@@ -178,9 +200,23 @@ def load_agents(agents, folder):
     missing = [os.path.basename(p) for pair in paths for p in pair if not os.path.isfile(p)]
     if missing:
         raise FileNotFoundError(f"saved DDQN model in {folder} lacks: {', '.join(missing)}")
-    for agent, (policy_path, target_path) in zip(agents, paths):
+    no_state = []
+    for ue_id, (agent, (policy_path, target_path)) in enumerate(zip(agents, paths)):
+        _build_optimizer(agent.policy_net)
         agent.policy_net.load_weights(policy_path)
         agent.target_net.load_weights(target_path)
+        state_path = _state_path(folder, ue_id)
+        if not os.path.isfile(state_path):
+            no_state.append(ue_id)
+            continue
+        s = np.load(state_path)
+        agent.epsilon = float(s["epsilon"])
+        agent.replay_counter = int(s["replay_counter"])
+        agent.memory = [[st, int(a), float(r), nst, bool(d)] for st, a, r, nst, d in
+                        zip(s["states"], s["actions"], s["rewards"], s["next_states"], s["dones"])]
+    if no_state:
+        print(f"Note: no agent_state file for agents {no_state} in {folder} (weights saved by the released code?): "
+              "keeping epsilon, replay counter and empty replay memory as constructed")
 
 
 def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnbs=int, interval=float ,simDataframes=None ,intervals=None ,scenario=None, packetSize=int, penalty_dict=None, penalty_time=0.1,

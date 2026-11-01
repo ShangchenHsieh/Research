@@ -121,3 +121,40 @@ def test_load_missing_file_raises(scenario, tmp_path, monkeypatch):
     patch_agents(monkeypatch)
     with pytest.raises(FileNotFoundError, match="agent_model_1.weights.h5"):
         run(scenario, tmp_path / "out", n_ues=2, load_dir=str(model), online_eval=False)
+
+
+# ---- Task 3: full agent state (epsilon, replay counter, replay memory) ----
+
+def test_agent_state_roundtrip(tmp_path):
+    record, rng = {}, np.random.default_rng(0)
+    agents = [RecordingAgent(8, k, [], record) for k in range(2)]
+    for agent in agents:
+        agent.epsilon, agent.replay_counter = 0.3, 7
+        for j in range(5):
+            agent.memory.append((rng.random(5).astype(np.float32), j % 8, float(rng.uniform(-1, 1)),
+                                 rng.random(5).astype(np.float32), j == 4))
+    sgd.save_agents(agents, str(tmp_path))
+    fresh = [RecordingAgent(8, k, [], record, epsilon=0.01) for k in range(2)]
+    sgd.load_agents(fresh, str(tmp_path))
+    for a, b in zip(agents, fresh):
+        assert (b.epsilon, b.replay_counter) == (0.3, 7)
+        assert len(b.memory) == len(a.memory)
+        for (s, act, r, s2, d), (s_b, act_b, r_b, s2_b, d_b) in zip(a.memory, b.memory):
+            assert np.array_equal(s, s_b) and s_b.dtype == np.float32 and np.array_equal(s2, s2_b)
+            assert (act, r, d) == (act_b, r_b, d_b)
+
+
+def test_agent_state_roundtrip_empty_memory(tmp_path):
+    record = {}
+    sgd.save_agents([RecordingAgent(8, 0, [], record)], str(tmp_path))
+    fresh = RecordingAgent(8, 0, [], record, epsilon=0.01)
+    sgd.load_agents([fresh], str(tmp_path))
+    assert fresh.memory == [] and fresh.epsilon == 0.9
+
+
+def test_load_without_state_file_keeps_released_defaults(tmp_path, capsys):
+    model = make_saved_model(tmp_path / "model", 1)  # weights only, as the released code saves
+    fresh = RecordingAgent(8, 0, [], {}, epsilon=0.01)
+    sgd.load_agents([fresh], str(model))
+    assert fresh.epsilon == 0.01 and fresh.memory == [] and fresh.replay_counter == 0
+    assert "no agent_state" in capsys.readouterr().out
