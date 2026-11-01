@@ -148,3 +148,31 @@ Repository note (2026-11-01): Sean removed `5g-handover-sim/.git` on purpose. `~
 repository (first commit `afe4477`), and the simulator is vendored at upstream `ed7d43c`. The performance work is on
 branch `perf/replay-ddqn-runtime` of `~/Research`. The timing harness is at
 `5g-handover-sim/handover-simulator/tools/bench_ddqn_training.py` on that branch.
+
+## DDQN fast path: laptop benchmark, before vs after (2026-11-01, Part B tasks B2–B3)
+
+Change (branch `perf/replay-ddqn-runtime`, commit `d25bfac`): `DQNAgent.act()` calls the policy net directly
+instead of `predict()`; `replay()` builds its targets with one batched call per network instead of 200
+single-sample `predict()` calls. Random draws, the `fit()` call and side effects are unchanged. Tests in
+`5g-handover-sim/handover-simulator/tests_tf/` (real TensorFlow) show the outputs are bit-identical to the
+released logic (max |diff| = 0.0). Existing suite: 69 passed.
+
+Same harness and arguments as the baseline (10 UEs, 2 episodes × 300 steps), seeds 0 and 1 [data;
+`outputs/ddqn-timing/{before,after}{,-seed1}.json`]:
+
+| | Before (released) | After | Saving |
+|---|---|---|---|
+| 600-step slice | 115–120 s | 5.6–6.3 s | 95 % |
+| `act()` with network | 10.4 ms | 0.42 ms | 96 % |
+| `replay(100)` | 2.1–2.2 s | 49–53 ms | 98 % |
+| One run, paper schedule 900 × 100 [extrapolated] | 7.5–7.7 h | 19–21 min | 95.5 % |
+| One run, released schedule 900 × 10,000 [extrapolated] | 33–34 days | 34–37 h | 95.6 % |
+
+After the fix, network calls are ~63 % of the time and the environment ~36 % (4.7–5.3 ms per step for 10 UEs:
+`get_observation` and `get_reward` read one pandas row per gNB per call). That is the next hot spot if needed.
+Caveats: one laptop (Apple Silicon, TF 2.16.1 CPU); a 600-step slice extrapolated with the released ε schedule.
+
+Also on 2026-11-01: `dataset/parameters.json` (needed by `main.py --trace`, not shipped with the Zenodo data)
+was rebuilt by `scripts/make_parameters_json.py`. Six values are derived and checked across all 160 traces;
+the rest are `main.py` defaults for `main.py --simTime 1000 --nUEs 20`. Sources: `dataset/parameters.provenance.md`.
+`run_replay.py` now reads it; the N = 1 replay is byte-identical to the sweep.
