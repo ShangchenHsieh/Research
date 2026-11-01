@@ -162,7 +162,17 @@ def evaluate_agents(env, agents, nUEs, episode_rewards, online=True):
 
 
 
-def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnbs=int, interval=float ,simDataframes=None ,intervals=None ,scenario=None, packetSize=int, penalty_dict=None, penalty_time=0.1):
+def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnbs=int, interval=float ,simDataframes=None ,intervals=None ,scenario=None, packetSize=int, penalty_dict=None, penalty_time=0.1,
+                              *, episodes=900, train_stride=1, online_eval=True):
+    """Train the multi-agent DDQN, then evaluate it on the full trace.
+
+    Keyword-only schedule parameters (defaults = released code):
+        episodes: number of offline training episodes.
+        train_stride: 1 trains every episode on the full trace (released code); 100 trains on the
+            paper's 100-fold sample (first interval of each group of 100; OJCOMS 2026, Sec. V-A).
+        online_eval: True keeps learning during evaluation (released code, paper's online stage);
+            False evaluates a frozen, greedy policy.
+    """
     # create result folder if not exists
     result_folder_path = traces_sim_folder + "/results"
     print(result_folder_path)
@@ -177,6 +187,14 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
     
     # Create the environment
     env = Environment(simDataframes, intervals, scenario, nUEs, interval, packetSize, penalty_dict=penalty_dict, penalty_time=penalty_time)
+    # Training environment: the full trace (released code) or the thinned trace (paper).
+    if train_stride > 1:
+        train_intervals = intervals[::train_stride]
+        train_env = Environment(thin_dataframes(simDataframes, train_stride), train_intervals, scenario, nUEs, interval, packetSize, penalty_dict=penalty_dict, penalty_time=penalty_time)
+    else:
+        train_env, train_intervals = env, intervals
+    print(f"DDQN schedule: {episodes} episodes x {len(train_intervals)} intervals (stride {train_stride}); "
+          f"evaluation on {len(intervals)} intervals, online learning {'on' if online_eval else 'off'}")
 
     # Initialize lists for interval actions and average rewards    
     episode_rewards = [[] for _ in range(nUEs)]
@@ -186,7 +204,7 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
         agents = [ DQNAgent(nGnbs, env.get_observation(0).shape[0]) for _ in range(nUEs)]
         print("Training the DQN agents")
         traces = []
-        rewards, thr_episode_list, episode_rewards = train_agents(env, agents, intervals, 900, nUEs)
+        rewards, thr_episode_list, episode_rewards = train_agents(train_env, agents, train_intervals, episodes, nUEs)
         if not os.path.exists(f"{result_folder_path}/train_results"):
             os.makedirs(f"{result_folder_path}/train_results")
         for ue_id in range(nUEs):
@@ -249,8 +267,8 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
             agents[ue_id].policy_net.load_weights(f"{result_folder_path}/train_results/agent_model_{ue_id}.weights.h5")
             agents[ue_id].target_net.load_weights(f"{result_folder_path}/train_results/agent_target_model_{ue_id}.weights.h5")
         print("DQN agents loaded")
-    # Evaluation: one pass over the full trace (online learning, as released)
-    traces = evaluate_agents(env, agents, nUEs, episode_rewards, online=True)
+    # Evaluation: one pass over the full trace (online learning by default, as released)
+    traces = evaluate_agents(env, agents, nUEs, episode_rewards, online=online_eval)
     
     #save the traces
     if not os.path.exists(f"{result_folder_path}/ue-ideal"):

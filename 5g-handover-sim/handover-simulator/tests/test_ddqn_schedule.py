@@ -191,3 +191,62 @@ def test_frozen_evaluation_does_not_learn(scenario):
     sgd.evaluate_agents(env, agents, 2, [[] for _ in range(2)], online=False)
     assert all(a.epsilon == 0.0 for a in agents)
     assert {c[0] for c in log} == {"act"}
+
+
+# ---- Task 2: schedule parameters of simulate_gti_dqn_handover ----
+
+import inspect  # noqa: E402
+import itertools  # noqa: E402
+
+import matplotlib  # noqa: E402
+
+matplotlib.use("Agg")
+
+
+def _patch(monkeypatch, scenario, train_result=None):
+    """Fake DQNAgent; spies on train_agents/evaluate_agents. Returns the call record."""
+    log, ids, record = [], itertools.count(), {}
+    monkeypatch.setattr(sgd, "DQNAgent", lambda n_gnbs, n_states, **kw: FakeAgent(n_gnbs, next(ids), log))
+    real_train, real_eval = sgd.train_agents, sgd.evaluate_agents
+
+    def train_spy(env, agents, intervals, episodes, nUEs):
+        record["train"] = {"env_intervals": len(env.intervals), "intervals": len(intervals), "episodes": episodes}
+        if train_result is not None:
+            return train_result(nUEs)
+        return real_train(env, agents, intervals, episodes, nUEs)
+
+    def eval_spy(env, agents, nUEs, episode_rewards, online=True):
+        record["eval"] = {"env_intervals": len(env.intervals), "online": online}
+        return real_eval(env, agents, nUEs, episode_rewards, online=online)
+
+    monkeypatch.setattr(sgd, "train_agents", train_spy)
+    monkeypatch.setattr(sgd, "evaluate_agents", eval_spy)
+    return record
+
+
+def test_paper_schedule_trains_on_thinned_trace(scenario, tmp_path, monkeypatch):
+    traces = make_traces(2, 2, 200)
+    intervals = traces[0][0]["Time"].unique()
+    record = _patch(monkeypatch, scenario)
+    sgd.simulate_gti_dqn_handover(2, False, str(tmp_path), 2, INTERVAL, traces, intervals, scenario, 1000,
+                                  {"Latency": 0.020}, 0.1, episodes=3, train_stride=10, online_eval=False)
+    assert record["train"] == {"env_intervals": 20, "intervals": 20, "episodes": 3}
+    assert record["eval"] == {"env_intervals": 200, "online": False}
+    out = tmp_path / "results" / "DDQN"
+    assert len(pd.read_csv(out / "rewards.csv")) == 3
+    for f in ("ue-ideal/UE-1.csv", "gnb/GNB-1.csv", "ue-restricted/UE-1.csv", "scenario.csv", "scenario-score.txt"):
+        assert (out / f).is_file(), f
+
+
+def test_defaults_match_released_call(scenario, tmp_path, monkeypatch):
+    params = inspect.signature(sgd.simulate_gti_dqn_handover).parameters
+    for name, default in (("episodes", 900), ("train_stride", 1), ("online_eval", True)):
+        assert params[name].kind is inspect.Parameter.KEYWORD_ONLY and params[name].default == default
+    traces = make_traces(2, 2, 200)
+    intervals = traces[0][0]["Time"].unique()
+    record = _patch(monkeypatch, scenario, train_result=lambda n: ([0.0], [0.0], [[] for _ in range(n)]))
+    # Exactly the 11 positional arguments main.py passes.
+    sgd.simulate_gti_dqn_handover(2, False, str(tmp_path), 2, INTERVAL, traces, intervals, scenario, 1000,
+                                  {"Latency": 0.020}, 0.1)
+    assert record["train"] == {"env_intervals": 200, "intervals": 200, "episodes": 900}
+    assert record["eval"] == {"env_intervals": 200, "online": True}
