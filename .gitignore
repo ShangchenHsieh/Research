@@ -1,0 +1,47 @@
+# Workspace metadata and operating-system files
+.DS_Store
+.idea/
+.vscode/
+.claude/
+.codex/
+
+# The cloned simulator is an independent Git repository.
+docs/superpowers/
+
+# Derived knowledge-graph artifacts
+graphify-out/
+
+# Papers and private/administrative documents
+literature/**/*.pdf
+forms/
+
+/legacy
+/reviews
+
+
+# Raw and generated datasets
+datasets/**/*.csv
+datasets/**/*.log
+datasets/**/*.json
+datasets/**/*.parquet
+datasets/**/*.pkl
+datasets/**/*.npy
+datasets/**/*.h5
+datasets/**/*.zip
+datasets/**/*.pdf
+datasets/**/.venv/
+dataset-5g-hetnet-handover-evaluation/**/*.csv
+dataset-5g-hetnet-handover-evaluation/**/*.json
+
+# Dated experiment outputs and build logs
+experiments/**/outputs/
+experiments/**/build-logs/
+experiments/**/*.log
+
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+

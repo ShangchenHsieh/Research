@@ -1,0 +1,146 @@
+# End-to-end workflow reproduction of Rúa-Estévez et al. (OJCOMS 2026), without DDQN (2026-11-01)
+
+Goal: run the paper's evaluation workflow from the released traces to Fig. 7–9-style plots.
+The numbers do not need to match. DDQN is out of scope (see "DDQN weights" below).
+Tags: [paper] stated in the paper, [code] checked in the repo, [data] checked on outputs, [ours] our choice or inference.
+
+## Workflow
+
+```
+Zenodo traces (read-only)          run_replay.py                           summarize.py
+dataset/<ue>/<gnb>/traces.csv ──►  outputs/sweep/nUE-XX/                ──► outputs/summary/
+                                   ├─ 0..N-1 -> symlinks to dataset          ├─ summary.csv
+                                   ├─ parameters.json (written by us)        └─ metrics_vs_nues.png
+                                   └─ results/<ALGO>/  (written by main.py)
+```
+
+1. `scripts/run_replay.py` stages one run folder for N UEs and runs the **unmodified** `main.py --trace <folder>`.
+   - The dataset has no `parameters.json`, and `main.py --trace` needs one. The wrapper writes it from the dataset
+     README provenance table plus `main.py` defaults. `nUEs` comes from this file, not from the CLI [code].
+   - `tensorflow` and `simulator_gti_dqn` are replaced by stub modules, so DDQN is skipped.
+   - `multiprocessing` start method is set to `fork`. With the macOS default (`spawn`) the A3/CHO worker pool
+     re-imports `main.py` without the stubs, fails on `import keras`, and the pool hangs forever.
+   - `main.py` writes only to `<folder>/results/`, so the dataset is not modified [code].
+2. `scripts/sweep.sh` (+ `scripts/run_one.sh`) runs N = 1…20, as in the paper [paper §V], 6 runs in parallel.
+3. `scripts/summarize.py` computes the metrics below for each (N, algorithm) and plots them against N.
+
+Algorithms run (all with code defaults, which match Table 6 except where noted):
+`3GPP_A3` (Rel-15 A3), `3GPP_REL16_CHO` (Rel-16 CHO), `SBGH`, `ideal-SBGH` (SBGH with zero decision delay).
+
+## Reproduce
+
+```bash
+cd experiments/2026-11-01
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python pandas==2.2.2 numpy==1.26.4 matplotlib==3.8.4 pyyaml scipy pytest
+R=/Users/sean/Research
+scripts/sweep.sh $R/5g-handover-sim $R/dataset-5g-hetnet-handover-evaluation/dataset outputs/sweep 6 20
+.venv/bin/python scripts/summarize.py --sweep outputs/sweep --out outputs/summary
+```
+
+Software: Python 3.12.15, pandas 2.2.2, numpy 1.26.4, matplotlib 3.8.4 (the repo's pins).
+Simulator: `5g-handover-sim` commit `ed7d43c`, not modified. Repo unit tests without TF: 49 passed.
+Sweep runs are resumable: a run with `wall_time_s.txt` is skipped.
+
+## Metrics [ours: the paper names the metrics but gives no formulas]
+
+From `results/<ALGO>/ue-restricted/UE-*.csv` (after the M/D/1 load model) and `ue-ideal/` (before it):
+
+| Column | Definition | Paper figure |
+|---|---|---|
+| `agg_thr_mbps` | mean over 0.1 s intervals of Σ_UE Throughput | Fig. 7 |
+| `loss_sat_pct` | Σ(restricted − ideal LostPackets) / Σ ideal RxPacketsDiff: loss from gNB saturation only | Fig. 8 |
+| `loss_total_pct` | Σ LostPackets / Σ(RxPacketsDiff + LostPackets): ns-3 channel loss + saturation loss | – |
+| `latency_ms` | packet-weighted mean Latency (includes the +20 ms handover penalty and M/D/1 waiting) | Fig. 9 |
+| `ho_per_ue` | serving-cell changes per UE over 1000 s (first attach not counted) | not reported |
+| `pingpong_pct` | % of HOs that return to the previous cell within 1 s | not reported |
+| `worst_ue_mbps` | min over UEs of the UE's mean throughput | not reported |
+| `scen_thr_mbps` | cross-check of `agg_thr_mbps` from `scenario.csv` (gNB side) | – |
+
+## DDQN weights: not published (checked 2026-11-01)
+
+- Repo `5g-handover-sim` (all branches, full history): no `.h5`/`.keras`/checkpoint file was ever committed [code].
+  The code saves weights to `<trace>/results/.../train_results/agent_model_<ue>.weights.h5` but never ships them.
+- GitHub releases v1.2.0 and v1.3.0: no assets.
+- Zenodo software 1.0.0 (15772614), 1.1.0 (15863707), 1.2.0 (18313308): 27–31 source files each, no weights.
+- Zenodo dataset 22251564: traces only.
+- gti-uvigo GitHub org and the first author's account (jmrua): no other related repo.
+Conclusion: DDQN can only be evaluated by retraining. The 10-19 benchmark estimates ~46 days for the
+released training loop on this Mac; a batched rewrite would be needed first.
+
+## Discrepancies found: paper vs released code vs dataset
+
+| # | Item | Paper | Released code (ed7d43c) | Effect on this run |
+|---|---|---|---|---|
+| 1 | **A3 and CHO allow only one handover per UE** | – | `handover_started = True` is set on HO (`simulator_3gpp.py:161`, `simulator_3gpp_rel16.py:293`) and never reset; it gates every new A3/CHO event (`:141`, `:175`). Same bug in Zenodo v1.0.0 (`simulator_3gpp.py:142/162`), the version the paper cites [44] | A3/CHO: exactly 1 HO per UE in 1000 s, although a neighbour is > off+hys = 8 dB above the serving cell in 70 % (UE 0) / 80 % (UE 2) of samples [data]. **The baseline is crippled; SBGH's gain over A3/CHO is likely overstated** [ours]. The repo test only asserts that *some* HO happens (`tests/test_simulator_3gpp.py:86`) |
+| 2 | A3 `Handovers` field | – | `handovers = True` (boolean), not a counter (`simulator_3gpp.py:163`) | We count HOs from `GNodeB` changes instead |
+| 3 | CHO FR2 TTT | 200 ms (Table 6) | 100 ms: outer function passes `TTT_FR2 = TTT * 1.0` (`simulator_3gpp_rel16.py:337-338`), overriding the inner `TTT * 2.0` default (`:57`). FR2 hys 6 dB matches | We ran the code value (100 ms) |
+| 4 | SBGH "Handover interval" | 10 s (100 intervals) (Table 6) | `HOInterval` (default 0.1 s) is only the penalty duration after a HO; SBGH decides every interval | We ran the code value |
+| 5 | Packet-loss definition | "packets that cannot be transmitted due to the saturation" (§V) | load model adds saturation loss to ns-3 channel loss | Paper's A3/CHO "≈40 %" matches our *total* loss (36–43 % at 20 UEs); paper's SBGH "<0.031 %" matches our *saturation-only* loss (0.005 %). One definition cannot give both [ours] |
+| 6 | gNB geometry and power | Table 5 / `sc.txt` | `sim.cc` shares one position allocator across bands, so positions and Tx power are shuffled (see memory note / 10-19 review) | gNB 4/5 (28 GHz) get 53 dBm at (0, ±150); gNB 5 dominates A3 association (26.7 % of UE-time at 20 UEs) [data] |
+| 7 | `parameters.json` | – | dataset ships without it; `main.py --trace` requires it | written by `run_replay.py` |
+
+## Results (2026-11-01): the workflow runs end to end
+
+Status: **all 20 runs × 4 algorithms completed**, no tracebacks. The dataset is unchanged (`find -newer` over the
+dataset since the run start: 0 files). Run time on this Mac: 1 UE = 203 s, 20 UEs = 1260 s per run (all four
+algorithms); the whole sweep took ~50 min wall with 6 parallel runs. Bottleneck: the row-by-row `iloc` loops in
+`simulate_gnb` (~41 s per algorithm per UE) [data: logs].
+
+Files: `outputs/summary/summary.csv` (table view, all N), `outputs/summary/metrics_vs_nues.png`,
+raw per-run results in `outputs/sweep/nUE-XX/results/<ALGO>/`, logs in `outputs/sweep/logs/`.
+
+Aggregate-throughput change vs A3 [data]:
+
+| N UEs | CHO | SBGH | ideal-SBGH | Paper (SBGH vs A3) |
+|---|---|---|---|---|
+| 3 | −0.0 % | −3.7 % | −3.7 % | – |
+| 9 | −9.3 % | +3.4 % | +3.7 % | CHO "close to the proposed solutions" at 7–9 |
+| 13 | −7.4 % | +22.2 % | +22.1 % | – |
+| 20 | −10.3 % | **+27.9 %** | +27.5 % | **+65.2 %** |
+
+At 20 UEs [data]: latency A3 313 ms, CHO 348 ms, SBGH 19.4 ms (paper: A3 > 500 ms, SBGH < 21 ms).
+Saturation loss A3 7.0 %, CHO 7.8 %, SBGH 0.005 %. Total loss A3 36.2 %, CHO 42.8 %, SBGH 18.4 %.
+
+What matches the paper (qualitatively): SBGH ≥ A3 > CHO at high load; SBGH latency stays flat at ~19 ms while
+A3/CHO latency explodes once gNBs saturate (N ≥ 12); SBGH saturation loss stays near zero; ideal-SBGH ≈ SBGH.
+What does not: the gain is about half the paper's (+28 % vs +65 %); CHO is never better than A3 here
+(paper: CHO near SBGH at 7–9 UEs); SBGH is slightly worse than A3 at N = 3.
+
+Caveats [ours]: one mobility realization, one seed, no CIs (same limitation as the paper). The traces are not
+the paper's (made with the 2026 ns-3.48 port, see memory note). Handover metrics are degenerate: A3/CHO make
+exactly 1 HO per UE (discrepancy #1), SBGH ≤ 1, and ping-pong is 0 everywhere, so HO count and ping-pong carry
+no information on this dataset with the released code.
+
+## Open / next steps
+
+1. **Quantify discrepancy #1 (Tier 1, ~1 h).** Run a fixed copy of `simulator_3gpp.py` / `simulator_3gpp_rel16.py`
+   (reset `handover_started` once the handover penalty ends) from a folder outside the nested repo, and rerun
+   A3/CHO for N = 1…20. Hypothesis: the SBGH gain over a working A3 shrinks below +28 %. This also makes HO count
+   and ping-pong informative. Report it upstream as a GitHub issue only after we confirm it.
+2. Decide the packet-loss definition to use for comparison (discrepancy #5); keep reporting both meanwhile.
+3. Run CHO with the paper's FR2 TTT = 200 ms (discrepancy #3) as a variant.
+4. Speed: vectorizing `simulate_gnb` would cut the 20-UE run from ~21 min to seconds. Needed before multi-seed
+   sweeps (new ns-3 traces per seed, Docker pipeline from 2026-10-19).
+5. DDQN: retrain only after a batched training loop exists (see 10-19 benchmark).
+
+## DDQN training time, released code (2026-11-01, Part B task B1)
+
+Tool: `5g-handover-sim/.claude/worktrees/perf-replay-ddqn-runtime/handover-simulator/tools/bench_ddqn_training.py`
+(the released training loop from `simulator_gti_dqn.py:52-90` with timers). Env: `.venv-tf` (Python 3.12.15,
+TF 2.16.1, Keras 3.3.3: the repo pins). Run: 10 UEs (paper u = 10), 2 episodes × 300 steps, seed 0, on the
+released `src/` (identical to `ed7d43c`). Output: `outputs/ddqn-timing/before.json` (+ `.log`).
+
+Measured [data]: the slice took 115 s; `replay()` 105 s (91 %), `act()` 7.2 s, environment 2.8 s (4.7 ms per
+step for 10 UEs). Per call: `act()` with the network 10.4 ms (it uses `predict()`), random action 0.001 ms,
+`replay(100)` 2.1 s (200 single-sample `predict()` calls + 1 `fit()`).
+
+Extrapolated to one training run, 10 UEs, released ε schedule [ours: extrapolation]:
+
+| Schedule | Total | env | act | replay | Network-call share |
+|---|---|---|---|---|---|
+| Released code: 900 episodes × 10,000 steps | 33.2 days | 11.8 h | 10.7 days | 21.9 days | 98.5 % |
+| Paper (Table 6): 900 episodes × 100 steps | 7.5 h | 7 min | 2.1 h | 5.3 h | 98.4 % |
+
+Not yet measured: the saving from the DQN fast path (Task B2/B3). Code edits are on hold: on 2026-11-01 at about
+12:50, `5g-handover-sim/.git` was deleted (not by this session), together with branch `perf/replay-ddqn-runtime`.

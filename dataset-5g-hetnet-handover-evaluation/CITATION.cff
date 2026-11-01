@@ -1,0 +1,70 @@
+cff-version: 1.2.0
+message: "If you use this dataset, please cite it as below."
+type: dataset
+title: "Dataset for 5G HetNet Handover Evaluation"
+
+authors:
+  - family-names: "Rúa-Estévez"
+    given-names: "José Manuel"
+    orcid: "https://orcid.org/0000-0001-5115-8578"
+
+  - family-names: "Márquez-González"
+    given-names: "Manuel"
+    orcid: "https://orcid.org/0009-0005-8349-2278"
+
+  - family-names: "Meleiro-Estévez"
+    given-names: "Alicia"
+    orcid: "https://orcid.org/0009-0006-1772-7267"
+
+  - family-names: "Fondo-Ferreiro"
+    given-names: "Pablo"
+    orcid: "https://orcid.org/0000-0002-7732-8288"
+
+  - family-names: "Gil-Castiñeira"
+    given-names: "Felipe"
+    orcid: "https://orcid.org/0000-0002-5164-0855"
+
+  - family-names: "González-Castaño"
+    given-names: "Francisco Javier"
+    orcid: "https://orcid.org/0000-0001-5225-8378"
+
+license: "CC-BY-4.0"
+
+related-identifiers:
+  - type: software
+    value: "10.5281/zenodo.18313308"
+    relation: "isDerivedFrom"
+  - type: doi
+    value: "10.1109/OJCOMS.2025.3649168"
+    relation: "isSupplementTo"
+
+references:
+  - type: software
+    title: "End-to-end Handover Simulator for 5G Heterogeneous Network Environments"
+    authors:
+      - family-names: "Rúa-Estévez"
+        given-names: "José Manuel"
+      - family-names: "Fondo-Ferreiro"
+        given-names: "Pablo"
+      - family-names: "Gil-Castiñeira"
+        given-names: "Felipe"
+      - family-names: "González-Castaño"
+        given-names: "Francisco Javier"
+    doi: "10.5281/zenodo.18313308"
+    repository-code: "https://github.com/gti-uvigo/5g-handover-sim"
+  - type: article
+    title: "Intelligent Handover Solutions for Heterogeneous B5G Cellular Networks: Proposals and Full-Stack Evaluation"
+    authors:
+      - family-names: "Rúa-Estévez"
+        given-names: "José Manuel"
+      - family-names: "Fondo-Ferreiro"
+        given-names: "Pablo"
+      - family-names: "Gil-Castiñeira"
+        given-names: "Felipe"
+      - family-names: "González-Castaño"
+        given-names: "Francisco Javier"
+    journal: "IEEE Open Journal of the Communications Society"
+    year: 2026
+    volume: 7
+    pages: "1-19"
+    doi: "10.1109/OJCOMS.2025.3649168"
