@@ -160,14 +160,17 @@ def test_thin_dataframes_takes_first_of_each_group():
 def test_train_agents_matches_released_loop(scenario):
     traces = make_traces(3, 2, 250)
     env_r, agents_r, intervals, log_r = build(scenario, traces, 3)
-    ref = released_train(env_r, agents_r, intervals, 3, 3)
+    # Released bug: episode_traces is never filled, so every episode throughput is NaN.
+    with pytest.warns(RuntimeWarning, match="Mean of empty slice"), np.errstate(invalid="ignore"):
+        ref = released_train(env_r, agents_r, intervals, 3, 3)
+    assert np.isnan(ref[1]).all()
     env_n, agents_n, _, log_n = build(scenario, traces, 3)
     new = sgd.train_agents(env_n, agents_n, intervals, 3, 3)
-    assert log_n == log_r
+    assert log_n == log_r  # the throughput fix does not change any agent call
     assert any(c[0] == "replay" for c in log_n)  # the replay path is exercised
     np.testing.assert_array_equal(new[0], ref[0])
-    np.testing.assert_array_equal(new[1], ref[1])
     assert new[2] == ref[2]
+    # new[1] (the fixed throughput) is checked in test_ddqn_throughput.py
 
 
 def test_evaluate_agents_matches_released_loop(scenario):

@@ -10,6 +10,7 @@ import matplotlib.pyplot as plt
 import os
 import simulator_common
 from scoring import calculate_algorithm_score
+from utils import get_gnb_data
 
 
 def weighted_avg(df, value_column, weight_column):
@@ -32,11 +33,24 @@ def thin_dataframes(simDataframes, stride):
     return [[df.iloc[::stride].reset_index(drop=True) for df in ue_dfs] for ue_dfs in simDataframes]
 
 
-def train_agents(env, agents, intervals, episodes, nUEs):
-    """Offline training loop of the released code, unchanged. One episode = one pass over `intervals`.
+def step_throughput(env, nUEs):
+    """Aggregate throughput (bit/s) of the interval that env.step() has just processed: the sum over
+    UEs of the trace throughput of each UE's serving gNB. A UE with no serving gNB (-1) adds 0.
+    Read-only: the environment state is not changed."""
+    k = env.current_interval - 1
+    return float(sum(get_gnb_data(gnb, env.dataframe[ue], k)["Throughput"]
+                     for ue, gnb in enumerate(env.connections[:nUEs]) if gnb != -1))
 
-    Returns the per-episode mean reward, the per-episode throughput list and the last
-    episode's per-UE reward lists.
+
+def train_agents(env, agents, intervals, episodes, nUEs):
+    """Offline training loop of the released code. One episode = one pass over `intervals`.
+
+    Agent calls and rewards are unchanged from the released code. Throughput fix: the released
+    loop averaged an `episode_traces` list that was never filled, so every episode's throughput
+    was NaN; it now averages step_throughput() over the episode's steps.
+
+    Returns the per-episode mean reward, the per-episode mean aggregate throughput (bit/s) and
+    the last episode's per-UE reward lists.
     """
     rewards = []
     thr_episode_list = []
@@ -45,7 +59,7 @@ def train_agents(env, agents, intervals, episodes, nUEs):
 
         env.reset()
         episode_rewards = [[] for _ in range(nUEs)]
-        episode_traces = []
+        step_thr = []
 
         for i,_ in enumerate(intervals):
             # Initialize lists for observations, actions and next observations
@@ -64,6 +78,7 @@ def train_agents(env, agents, intervals, episodes, nUEs):
                 actions.append(action)
             # Step the environment once, outside of the UEs loop
             env.step()
+            step_thr.append(step_throughput(env, nUEs))
 
 
             for ue_id in range(nUEs):
@@ -93,8 +108,7 @@ def train_agents(env, agents, intervals, episodes, nUEs):
         print(f"Episode {e} - Interval {i} - Mean Reward: {episode_mean_reward}")
         rewards.append(episode_mean_reward)
 
-        thr_episode = np.mean([sum(interval[ue]["Throughput"] for ue in range(nUEs)) for interval in episode_traces])
-        thr_episode_list.append(thr_episode)
+        thr_episode_list.append(np.mean(step_thr))
     return rewards, thr_episode_list, episode_rewards
 
 
@@ -264,7 +278,6 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
     if train:
         agents = [ DQNAgent(nGnbs, env.get_observation(0).shape[0]) for _ in range(nUEs)]
         print("Training the DQN agents")
-        traces = []
         rewards, thr_episode_list, episode_rewards = train_agents(train_env, agents, train_intervals, episodes, nUEs)
         save_agents(agents, f"{result_folder_path}/train_results")
             
@@ -279,10 +292,10 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
         pd.DataFrame(rewards).to_csv(os.path.join(result_folder_path, "rewards.csv"), index=False)
         
         plt.clf()
-        plt.plot(thr_episode_list)
+        plt.plot(np.asarray(thr_episode_list) / 1e6)
         plt.xlabel("Episode")
-        plt.ylabel("Throughput")
-        plt.title("Throughput over Episodes")
+        plt.ylabel("Mean aggregate throughput (Mbit/s)")
+        plt.title("Throughput over Episodes (training)")
         plt.savefig(os.path.join(result_folder_path, "throughput.png"))
         # save thr to a csv file
         pd.DataFrame(thr_episode_list).to_csv(os.path.join(result_folder_path, "throughput.csv"), index=False)
@@ -296,25 +309,9 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
         plt.title(f"Average Reward over Intervals")
         plt.savefig(os.path.join(result_folder_path, f"episode_rewards_test.png"))
         print("Saved to: ",os.path.join(result_folder_path, f"episode_rewards_test.png"))
-        
-        # plot the troughput
-        plt.clf()
-        # for interval for each UE take the throughput
-        aggregate_throughput = [sum(interval[ue]["Throughput"] for ue in range(nUEs)) for interval in traces]
-    
-        plt.plot(aggregate_throughput)
-        plt.ylabel("Throughput")
-        plt.title(f"Throughput over Intervals ")
-        plt.savefig(os.path.join(result_folder_path, f"throughput_test.png"))
-        print("Saved to: ",os.path.join(result_folder_path, f"throughput_test.png"))
-        
-        
-        plt.clf()
-        # print aggregate throughput per episode
-        for ue in range(nUEs):
-            plt.plot([sum(interval[ue]["Throughput"] for interval in traces)])
-        plt.xlabel("Episode")
-        
+        # throughput_test.png is plotted after the evaluation below: the released code plotted it
+        # here, before evaluate_agents() had produced the traces, so the plot was always empty.
+
         print("DQN agents trained")
     else:
         agents = [ DQNAgent(nGnbs, env.get_observation(0).shape[0],epsilon=0.01) for _ in range(nUEs)]
@@ -335,6 +332,18 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
     for ue_id in range(nUEs):
         traces[ue_id].to_csv(f"{result_folder_path}/ue-ideal/UE-{ue_id}.csv", index=False)
     print("Saved traces to ",f"{result_folder_path}/ue-ideal/UE-{ue_id}.csv")
+
+    # Aggregate throughput (bit/s) of each evaluation interval: traces holds one DataFrame per UE,
+    # one row per interval (before the gNB load model, as in ue-ideal/).
+    aggregate_throughput = sum(traces[ue]["Throughput"].to_numpy(dtype=float) for ue in range(nUEs))
+    pd.DataFrame(aggregate_throughput).to_csv(os.path.join(result_folder_path, "throughput_test.csv"), index=False)
+    plt.clf()
+    plt.plot(aggregate_throughput / 1e6)
+    plt.xlabel("Interval")
+    plt.ylabel("Aggregate throughput (Mbit/s)")
+    plt.title("Throughput over Intervals (evaluation)")
+    plt.savefig(os.path.join(result_folder_path, "throughput_test.png"))
+    print("Saved to: ",os.path.join(result_folder_path, "throughput_test.png"))
 
     # gnb simulation
     if not os.path.exists(f"{result_folder_path}/gnb"):

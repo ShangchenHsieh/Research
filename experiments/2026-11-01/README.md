@@ -268,3 +268,26 @@ cd ~/Research/5g-handover-sim/handover-simulator/src
 $PY train_ddqn.py --trace <dataset> --out <run> --n-ues 10                       # train + online eval
 $PY train_ddqn.py --trace <dataset> --out <eval> --load <run>/results/DDQN/train_results --frozen-eval
 ```
+
+## Fix: empty DDQN throughput plots (2026-11-02, branch `fix/ddqn-throughput-plots`)
+
+Problem [code]: the released code (and our branches) wrote two empty plots.
+- `throughput.png` / `throughput.csv` (per training episode): `episode_traces = []` was never filled, so every value
+  was `np.mean([])` = NaN (the CSV held `""` rows; 900 of them in the 10-UE run).
+- `throughput_test.png` (per evaluation interval): plotted `traces` before `evaluate_agents()` filled it, and the
+  expression expected one list per interval, while `env.get_traces()` returns one DataFrame per UE.
+
+Change (`simulator_gti_dqn.py`):
+- `step_throughput(env, nUEs)` (new, read-only): Σ over UEs of the trace `Throughput` of the serving gNB at the
+  interval `env.step()` just processed; a UE with no serving gNB adds 0 [ours: convention, matches `get_reward`].
+- `train_agents()`: averages `step_throughput()` over each episode's steps. Agent calls and rewards unchanged.
+- After evaluation (training and `--load` runs): `throughput_test.csv` (new, bit/s, one row per interval =
+  Σ_UE `ue-ideal` Throughput) and `throughput_test.png`. Plots in Mbit/s with axis labels.
+- Removed a never-saved per-UE throughput plot that also read the empty list.
+
+Checks: tests 87 (no TF; 3 new in `tests/test_ddqn_throughput.py`) + 6 (TF) passed; no RuntimeWarning left
+(`-W error::RuntimeWarning`). Real data, 3 UEs, 5 episodes, stride 100, seed 0 (144 s): both plots have data;
+`rewards.csv`, `scenario.csv`, `scenario-score.txt`, `ue-ideal/`, `ue-restricted/`, `gnb/` byte-identical to
+`outputs/ddqn-smoke-3ue-5ep`; `throughput_test.csv` equals Σ_UE `ue-ideal` Throughput.
+Results and metrics in `summarize.py` were never affected: they read `ue-restricted/`.
+Earlier outputs (`ddqn-smoke-3ue-5ep`, `sweep/nUE-10`) still hold the empty plots; rerun to regenerate them.
