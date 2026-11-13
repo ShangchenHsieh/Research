@@ -48,7 +48,7 @@ BASE_PARAMETERS: dict[str, object] = {
 }
 
 
-def stage_run(dataset: Path, run_dir: Path, n_ues: int, sim_time: float) -> None:
+def stage_run(dataset: Path, run_dir: Path, n_ues: int, sim_time: float | None) -> None:
     """Create the trace folder layout main.py expects, with symlinks to the dataset."""
     run_dir.mkdir(parents=True, exist_ok=True)
     for ue in range(n_ues):
@@ -61,8 +61,22 @@ def stage_run(dataset: Path, run_dir: Path, n_ues: int, sim_time: float) -> None
                 raise RuntimeError(f"{link} exists and does not point to {src}")
             continue
         link.symlink_to(src, target_is_directory=True)
-    params = dict(BASE_PARAMETERS, nUEs=n_ues, simTime=sim_time)
+    params = dict(load_base_parameters(dataset), nUEs=n_ues)
+    if sim_time is not None:
+        params["simTime"] = sim_time
     (run_dir / "parameters.json").write_text(json.dumps(params, indent=4))
+
+
+def load_base_parameters(dataset: Path) -> dict[str, object]:
+    """Use <dataset>/parameters.json (from make_parameters_json.py) if present, else the built-in values."""
+    f = dataset / "parameters.json"
+    if not f.is_file():
+        return dict(BASE_PARAMETERS)
+    params = json.loads(f.read_text())
+    missing = set(BASE_PARAMETERS) - set(params)
+    if missing:
+        raise ValueError(f"{f} lacks keys {sorted(missing)}")
+    return params
 
 
 def install_stubs() -> None:
@@ -85,7 +99,7 @@ def main() -> None:
     ap.add_argument("--dataset", type=Path, required=True, help="Zenodo dataset folder with <ue>/<gnb>/traces.csv")
     ap.add_argument("--out", type=Path, required=True, help="Output root; run goes to <out>/nUE-XX")
     ap.add_argument("--n-ues", type=int, required=True)
-    ap.add_argument("--sim-time", type=float, default=1000.0)
+    ap.add_argument("--sim-time", type=float, default=None, help="Default: simTime from <dataset>/parameters.json (1000)")
     args = ap.parse_args()
 
     src = args.src.resolve()

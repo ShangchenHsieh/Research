@@ -36,9 +36,10 @@ ALGOS: list[tuple[str, str]] = [  # (results folder, label), fixed order = fixed
     ("3GPP_REL16_CHO", "CHO (Rel-16)"),
     ("SBGH", "SBGH"),
     ("ideal-SBGH", "ideal-SBGH"),
+    ("DDQN", "DDQN"),
 ]
-COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]  # validated categorical slots 1-4
-MARKERS = ["o", "s", "^", "D"]
+COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"]  # validated categorical slots 1-5
+MARKERS = ["o", "s", "^", "D", "v"]
 
 
 def handover_stats(cells: pd.Series, times: pd.Series) -> tuple[int, int]:
@@ -124,7 +125,7 @@ def plot(df: pd.DataFrame, out_png: Path) -> None:
         ax.grid(True, color="#e6e6e6", lw=0.6)
         ax.spines[["top", "right"]].set_visible(False)
         ns = sorted(df.n_ues.unique())
-        ax.set_xticks([n for n in ns if n == 1 or n % 2 == 0])
+        ax.set_xticks(ns if len(ns) <= 10 else [n for n in ns if n == ns[0] or n % 2 == 0])
     handles, labels = axes.flat[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="outside upper center", ncol=len(labels), frameon=False)
     fig.savefig(out_png, dpi=150)
