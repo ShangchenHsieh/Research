@@ -31,12 +31,21 @@ def test_apply_penalty_partial_time_scales_penalty():
     assert result["Latency"] == pytest.approx(0.010 + 0.020 * 0.5)
 
 
-def test_apply_penalty_ignores_keys_not_in_connected_gnb():
-    connected_gnb = pd.Series({"Latency": 0.010})
-    penalty_dict = {"Jitter": 0.005}
-    result = utils.apply_penalty(connected_gnb, penalty_dict, time=1.0, interval=0.5)
-    assert "Jitter" not in result
-    assert result["Latency"] == pytest.approx(0.010)
+def test_apply_penalty_latency_key_targets_latencysum_column_of_trace_row():
+    # Trace rows from load_dataframes() have "LatencySum", not "Latency", while main.py
+    # uses penalty_dict = {"Latency": 0.020}. The penalty must reach "LatencySum".
+    connected_gnb = pd.Series({"LatencySum": 0.010, "Throughput": 100.0, "UE Position": "(0,0)"})
+    result = utils.apply_penalty(connected_gnb, {"Latency": 0.020}, time=1.0, interval=0.5)
+    assert result["LatencySum"] == pytest.approx(0.030)
+    assert "Latency" not in result
+    assert result["Throughput"] == pytest.approx(100.0)
+
+
+def test_apply_penalty_raises_when_key_matches_no_column():
+    # A penalty that matches no column must not be skipped without notice.
+    connected_gnb = pd.Series({"LatencySum": 0.010})
+    with pytest.raises(KeyError):
+        utils.apply_penalty(connected_gnb, {"Jitter": 0.005}, time=1.0, interval=0.5)
 
 
 def test_apply_penalty_none_connected_gnb_returns_none():

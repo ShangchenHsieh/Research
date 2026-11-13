@@ -37,17 +37,32 @@ def get_datarate(bandwidth=float):
     """
     return SPECTRAL_EFFICIENCY * bandwidth
 
-def apply_penalty(connected_gnb, penalty_dict, time, interval):
+# penalty_dict uses output metric names (main.py: {"Latency": 0.020}). Trace rows from
+# load_dataframes() keep the raw ns-3 column names, where latency is "LatencySum".
+PENALTY_KEY_ALIASES = {"Latency": "LatencySum"}
 
+
+def apply_penalty(connected_gnb, penalty_dict, time, interval):
+    """Add the handover penalty to the connected gNB row, in place.
+
+    Callers (A3, CHO, SBGH) pass a trace row that has "LatencySum", so the key
+    "Latency" is mapped to that column. A key that matches no column raises KeyError,
+    so that a penalty is never skipped without notice.
+    """
     if connected_gnb is not None and penalty_dict is not None:
-            for key in penalty_dict:
-                if key in connected_gnb:
-                    if time > interval:
-                        penalty_value = penalty_dict[key]
-                    else:
-                        penalty_value = penalty_dict[key] * (time / interval)
-                        
-                    connected_gnb.loc[key] += penalty_value
+        for key in penalty_dict:
+            column = key
+            alias = PENALTY_KEY_ALIASES.get(key)
+            if column not in connected_gnb and alias is not None and alias in connected_gnb:
+                column = alias
+            if column not in connected_gnb:
+                raise KeyError(f"penalty key {key!r} matches no column of the connected gNB row")
+            if time > interval:
+                penalty_value = penalty_dict[key]
+            else:
+                penalty_value = penalty_dict[key] * (time / interval)
+
+            connected_gnb.loc[column] += penalty_value
 
     return connected_gnb
 

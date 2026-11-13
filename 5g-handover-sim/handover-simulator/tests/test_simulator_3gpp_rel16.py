@@ -1,5 +1,5 @@
 import simulator_3gpp_rel16
-from test_simulator_3gpp import make_gnb_trace, serving_cell_sequence
+from test_simulator_3gpp import assert_one_latency_penalty_per_handover, make_gnb_trace, serving_cell_sequence
 
 
 def run_cho(rsrp_gnb0, rsrp_gnb1):
@@ -33,3 +33,13 @@ def test_cho_can_hand_over_again_after_first_handover():
 
     assert serving_cell_sequence(result) == [0, 1, 0]
     assert result[-1]["Handovers"] == 2
+
+
+def test_cho_adds_latency_penalty_once_per_handover():
+    # Regression: penalty_dict key "Latency" did not match the trace column "LatencySum".
+    result = run_cho(
+        [-70] * 10 + [-100] * 10 + [-70] * 10,
+        [-100] * 10 + [-70] * 10 + [-100] * 10,
+    )
+
+    assert_one_latency_penalty_per_handover(result)

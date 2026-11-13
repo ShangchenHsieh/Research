@@ -4,7 +4,7 @@
 # then counts handovers per UE and compares with the 2026-11-01 sweep (unfixed code).
 #
 # Usage: run_smoke.sh [n_ues=2]
-# Env overrides: PY, REPO (5g-handover-sim), DATA (Zenodo dataset), BASE (earlier sweep root)
+# Env overrides: PY, REPO (5g-handover-sim), DATA (Zenodo dataset), BASE (earlier sweep root), OUT (output root)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -14,7 +14,7 @@ DATA="${DATA:-$ROOT/dataset-5g-hetnet-handover-evaluation/dataset}"
 BASE="${BASE:-$ROOT/experiments/2026-11-01/outputs/sweep}"
 N="${1:-2}"
 NN=$(printf "%02d" "$N")
-OUT="$HERE/outputs/smoke"
+OUT="${OUT:-$HERE/outputs/smoke}"
 
 mkdir -p "$OUT"
 rm -rf "$OUT/nUE-$NN/results"

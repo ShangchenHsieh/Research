@@ -216,7 +216,7 @@ def simulate_3gpp_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnbs=i
     cpu_threads_count =  mp.cpu_count()
     with mp.Pool(cpu_threads_count) as pool:
         # create a list of processes
-        processes = [{'p':pool.apply_async(simulate_user, args=(ue,simDataframes, intervals, Hys, A3Offset, NrMeasureInt, interval, DECISION_PARAMETER, TTT, penalty_time)), 'id': ue} for ue in range(nUEs)]
+        processes = [{'p':pool.apply_async(simulate_user, args=(ue,simDataframes, intervals, Hys, A3Offset, NrMeasureInt, interval, DECISION_PARAMETER, TTT, penalty_time), kwds={'penalty_dict': penalty_dict}), 'id': ue} for ue in range(nUEs)]
         # save the results by id
         for p in processes:
             logging.info(f"UE {p['id']} started")

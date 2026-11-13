@@ -114,3 +114,83 @@ def test_simulate_user_can_hand_over_again_after_first_handover():
     )
 
     assert serving_cell_sequence(result) == [0, 1, 0]
+
+
+def handover_rows(result):
+    """Indices of result rows whose serving cell differs from the previous row's cell."""
+    return [
+        i for i in range(1, len(result))
+        if result[i - 1]["GNodeB"] is not None and result[i]["GNodeB"] != result[i - 1]["GNodeB"]
+    ]
+
+
+def assert_one_latency_penalty_per_handover(result, base_latency=0.01, penalty=0.02):
+    hos = handover_rows(result)
+    assert len(hos) == 2
+    penalized = [i for i, r in enumerate(result) if r["Latency"] > base_latency + 1e-9]
+    assert penalized == hos
+    for i in hos:
+        assert result[i]["Latency"] == pytest.approx(base_latency + penalty)
+
+
+def test_simulate_user_adds_latency_penalty_once_per_handover():
+    # Regression: penalty_dict key "Latency" did not match the trace column "LatencySum",
+    # so the 20 ms handover penalty was never applied.
+    times = [round(0.1 * i, 2) for i in range(30)]
+    dataframes = [
+        make_gnb_trace(times, rsrp_values=[-70] * 10 + [-100] * 10 + [-70] * 10),
+        make_gnb_trace(times, rsrp_values=[-100] * 10 + [-70] * 10 + [-100] * 10),
+    ]
+
+    result = simulator_3gpp.simulate_user(
+        user=0, simDataframes=[dataframes], intervals=times,
+        Hys=5, A3Offset=3, NrMeasureInt=0.1, interval=0.1,
+        DECISION_PARAMETER="Rsrp", TTT=0.1, penalty_time=0.1,
+        packetSize=100, penalty_dict={"Latency": 0.020},
+    )
+
+    assert_one_latency_penalty_per_handover(result)
+    # The penalty changes only the result rows, never the shared input traces.
+    for df in dataframes:
+        assert (df["LatencySum"] == 0.01).all()
+
+
+def test_simulate_3gpp_handover_passes_penalty_dict_to_each_ue(tmp_path, monkeypatch):
+    # Regression: the pool call passed only 10 positional arguments, so every A3 UE ran
+    # with penalty_dict=None and never received the handover penalty.
+    seen = []
+
+    class StopAfterFirstUe(Exception):
+        pass
+
+    def fake_simulate_user(user, simDataframes, intervals, Hys, A3Offset, NrMeasureInt, interval,
+                           DECISION_PARAMETER, TTT, penalty_time, bands=None, packetSize=None,
+                           penalty_dict=None):
+        seen.append(penalty_dict)
+        raise StopAfterFirstUe
+
+    class SynchronousPool:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def apply_async(self, func, args=(), kwds=None):
+            func(*args, **(kwds or {}))
+
+    monkeypatch.setattr(simulator_3gpp, "simulate_user", fake_simulate_user)
+    monkeypatch.setattr(simulator_3gpp.mp, "Pool", SynchronousPool)
+
+    with pytest.raises(StopAfterFirstUe):
+        simulator_3gpp.simulate_3gpp_handover(
+            nUEs=1, traces_sim_folder=str(tmp_path), nGnbs=1, Hys=5, A3Offset=3,
+            NrMeasureInt=0.1, interval=0.1, DECISION_PARAMETER="Rsrp", TTT=0.1,
+            penalty_time=0.1, intervals=[0.0], simDataframes=[[]], scenario=None,
+            packetSize=1000, penalty_dict={"Latency": 0.020},
+        )
+
+    assert seen == [{"Latency": 0.020}]

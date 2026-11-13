@@ -1,6 +1,8 @@
-# 2026-11-13: A3/CHO one-handover latch fix
+# 2026-11-13: A3/CHO handover fixes (latch, penalty)
 
-Branch: `fix/a3-cho-handover-latch` (from `main` at `afe4477`). Not committed yet.
+Branches:
+- Bug 1 (latch): `fix/a3-cho-handover-latch` (from `main` at `afe4477`), commit `1f0c11c`.
+- Bug 2 (penalty): `fix/handover-penalty-latency` (stacked on `1f0c11c`). See the section "Bug 2" below.
 
 Tags: **[code]** checked in the repo, **[data]** checked on outputs, **[ours]** our inference.
 
@@ -49,13 +51,74 @@ same N, same parameters). Wall time: 242 s.
 - SBGH and ideal-SBGH output CSVs are byte-identical to the baseline [data]. The fix touches only A3/CHO.
 - Per-UE table: `outputs/smoke/handover_counts_nUE-02.csv`. Provenance: `outputs/smoke/provenance.txt`.
 
+## Bug 2: the 20 ms handover penalty was never applied (A3, CHO, SBGH, ideal-SBGH)
+
+### Problem [code]
+
+- `main.py:223` sets `penalty_dict = {"Latency": 0.020}`. The docs (`docs/algorithms.md` §1) say each handover
+  adds 20 ms to the latency of the new serving cell for one `penalty_time` period.
+- **Blocker 1, all four algorithms:** `apply_penalty()` (`utils.py`) looked for the column `Latency`. A3, CHO and SBGH
+  pass raw trace rows, whose column is `LatencySum`. The helper skipped the key without notice.
+- **Blocker 2, A3 only:** the pool call in `simulate_3gpp_handover` (`simulator_3gpp.py:219`) passed only 10
+  positional arguments. Every A3 UE ran with `penalty_dict=None`. CHO passes it.
+- **The DDQN was not affected:** `environment.py:344` renames `LatencySum` to `Latency` and then adds 20 ms in its own code.
+  Before this fix, the DDQN was the only algorithm that paid the penalty.
+- The old `apply_penalty()` tests used a row with a `Latency` column, so they did not catch Blocker 1.
+
+### Fix [code]
+
+1. `utils.apply_penalty()`: map the key `Latency` to `LatencySum` when the row has no `Latency` column.
+   Raise `KeyError` when a key matches no column, so that a penalty is never skipped without notice again.
+2. `simulator_3gpp.py:219`: pass `penalty_dict` to `simulate_user` (`kwds={'penalty_dict': penalty_dict}`).
+
+The model is unchanged: +20 ms latency for one step per handover, no throughput loss.
+
+### Effect on the DDQN: none [code], [data]
+
+- On every branch, `apply_penalty()` is called only by A3, CHO and SBGH (`git grep`).
+- The penalized row is a copy. Check on the real trace: the shared table `LatencySum` did not change. A unit test
+  also asserts that the input traces stay unchanged.
+- The DDQN's own penalty code (`environment.py:386-395`) is not touched.
+- Limit: the DDQN is stubbed in the smoke run, so it was not run end to end.
+
+### Tests
+
+- `test_utils.py`: `Latency` key reaches `LatencySum`; an unknown key raises `KeyError`. This replaces
+  `test_apply_penalty_ignores_keys_not_in_connected_gnb`, which asserted the silent skip.
+- A3 and CHO: exactly one +20 ms row per handover (trace 0 → 1 → 0); input traces unchanged.
+- A3 pool call: a synchronous fake pool checks that each UE receives `penalty_dict`.
+- Each new test failed before the fix. Full suite: 76 passed. New warnings: pandas `SettingWithCopyWarning` from the
+  in-place write to the row copy (harmless here, see above).
+
+### Smoke test (2 UEs × 1000 s), latch-fix run vs. latch + penalty run
+
+`scripts/compare_runs.py` (output: `outputs/smoke-penalty/compare_vs_latch_fix.txt`):
+
+| Algorithm | Handover rows | Rows with changed latency | Change | Decisions (`GNodeB`) | Score |
+|---|---|---|---|---|---|
+| A3 | 25 | 26 (25 handover rows + 1, see Bug 3) | +20.000 ms | identical | identical |
+| CHO | 23 | 23 (all handover rows) | +20.000 ms | identical | identical |
+| SBGH | 2 | 2 | +20.000 ms | identical | identical |
+| ideal-SBGH | 2 | 2 | +20.000 ms | identical | identical |
+
+Changed columns: only `Latency` (UE, gNB, scenario) and the gNB `ChannelDelay`. Throughput, packet loss and
+handover counts are identical.
+
+## Bug 3 (found, not fixed): A3 records a stale row after each A3 entry
+
+- **Code [code]:** the A3-entry branch ends with `continue` (`simulator_3gpp.py:154`). This skips the refresh of
+  `connected_gnb` at the end of the step. The next step records the previous step's row again (throughput, RSRP,
+  latency), and the real data of that step is never recorded.
+- **Evidence [data]:** rows identical to the previous row (same `GNodeB`, `Throughput`, `Rsrp`, `Distance`), 2 UEs:
+  A3 2/19,996 unfixed, 25/19,996 after the latch fix. CHO and SBGH: 0.
+- **Interaction with Bug 2:** if A3 triggers in the step right after a handover, the stale row is the penalized row,
+  so the penalty is counted twice. This happened once (UE-1, t = 703.2–703.3 s, gNB 7 → 5 → 7 ping-pong).
+- **Not fixed here:** it changes A3 throughput records, so it needs its own before/after comparison.
+- Note: `System Time` is the ns-3 wall clock in whole seconds, so repeated `System Time` values are normal.
+
 ## Open
 
-1. **Handover penalty is never applied in A3/CHO [code].** `penalty_dict` uses the key `"Latency"`. The trace
-   row has `LatencySum`, so `apply_penalty()` (`utils.py:40`) skips it. Unit-level check: latency stays at
-   0.01 s at the handover step instead of 0.03 s. Handovers are free. Fix it on a separate branch, after we
-   decide (a) the target column (`LatencySum` is a mean), (b) whether the interruption should also cost
-   throughput, (c) how SBGH and DDQN use `penalty_dict` (not yet checked).
+1. Bug 3 above.
 2. **A3 timing [code].** During TTT, A3 compares against the serving RSRP saved at A3 entry (stale), and the
    target is the best neighbour at TTT expiry, not the cell that triggered A3. A handover executes 2 measurement
    steps after A3 entry, so the effective TTT is 0.2 s, not 0.1 s. Not changed here.
