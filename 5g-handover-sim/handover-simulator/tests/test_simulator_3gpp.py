@@ -194,3 +194,44 @@ def test_simulate_3gpp_handover_passes_penalty_dict_to_each_ue(tmp_path, monkeyp
         )
 
     assert seen == [{"Latency": 0.020}]
+
+
+# Bug 3: after the A3 trigger, `continue` skipped the update of connected_gnb, so the next
+# output row repeated the previous row and one trace row was never written.
+SLOW_0_1_0 = ([-70] * 10 + [-100] * 10 + [-70] * 10, [-100] * 10 + [-70] * 10 + [-100] * 10)
+FAST_PING_PONG = ([-70] * 10 + [-100] * 3 + [-70] * 17, [-100] * 10 + [-70] * 3 + [-100] * 17)
+
+
+def run_a3(rsrp_gnb0, rsrp_gnb1):
+    times = [round(0.1 * i, 2) for i in range(len(rsrp_gnb0))]
+    dataframes = [make_gnb_trace(times, rsrp_gnb0), make_gnb_trace(times, rsrp_gnb1)]
+    result = simulator_3gpp.simulate_user(
+        user=0, simDataframes=[dataframes], intervals=times,
+        Hys=5, A3Offset=3, NrMeasureInt=0.1, interval=0.1,
+        DECISION_PARAMETER="Rsrp", TTT=0.1, penalty_time=0.1,
+        packetSize=100, penalty_dict={"Latency": 0.020},
+    )
+    return times, result
+
+
+@pytest.mark.parametrize("trace, expected_rows", [(SLOW_0_1_0, [14, 24]), (FAST_PING_PONG, [14, 17])])
+def test_simulate_user_handover_timing_is_unchanged(trace, expected_rows):
+    # Pins the A3 decision timing of the released code (TTT start skipped in the trigger step).
+    # The Bug 3 fix must change only recorded data, never when the UE hands over.
+    _, result = run_a3(*trace)
+    assert serving_cell_sequence(result) == [0, 1, 0]
+    assert handover_rows(result) == expected_rows
+
+
+@pytest.mark.parametrize("trace", [SLOW_0_1_0, FAST_PING_PONG])
+def test_simulate_user_writes_each_trace_row_exactly_once(trace):
+    # Output row i holds the serving-cell trace row of step i-1 (one-step delay by design).
+    # Row 1 is the first-attach row (no data yet), so the check starts at row 2.
+    times, result = run_a3(*trace)
+    assert [r["System Time"] for r in result[2:]] == times[1:-1]
+
+
+def test_simulate_user_fast_ping_pong_applies_penalty_once_per_handover():
+    # A3 fires in the step right after a handover; the penalized row must not be written twice.
+    _, result = run_a3(*FAST_PING_PONG)
+    assert_one_latency_penalty_per_handover(result)

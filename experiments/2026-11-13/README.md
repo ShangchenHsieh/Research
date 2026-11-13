@@ -2,7 +2,8 @@
 
 Branches:
 - Bug 1 (latch): `fix/a3-cho-handover-latch` (from `main` at `afe4477`), commit `1f0c11c`.
-- Bug 2 (penalty): `fix/handover-penalty-latency` (stacked on `1f0c11c`). See the section "Bug 2" below.
+- Bug 2 (penalty): `fix/handover-penalty-latency` (stacked on `1f0c11c`), commit `69e670d`.
+- Bug 3 (A3 stale row): `fix/a3-stale-serving-row` (stacked on `69e670d`), committed (tip of that branch).
 
 Tags: **[code]** checked in the repo, **[data]** checked on outputs, **[ours]** our inference.
 
@@ -104,7 +105,7 @@ The model is unchanged: +20 ms latency for one step per handover, no throughput 
 Changed columns: only `Latency` (UE, gNB, scenario) and the gNB `ChannelDelay`. Throughput, packet loss and
 handover counts are identical.
 
-## Bug 3 (found, not fixed): A3 records a stale row after each A3 entry
+## Bug 3: A3 records a stale row after each A3 entry (fixed, see "Bug 3 fix" below)
 
 - **Code [code]:** the A3-entry branch ends with `continue` (`simulator_3gpp.py:154`). This skips the refresh of
   `connected_gnb` at the end of the step. The next step records the previous step's row again (throughput, RSRP,
@@ -113,12 +114,48 @@ handover counts are identical.
   A3 2/19,996 unfixed, 25/19,996 after the latch fix. CHO and SBGH: 0.
 - **Interaction with Bug 2:** if A3 triggers in the step right after a handover, the stale row is the penalized row,
   so the penalty is counted twice. This happened once (UE-1, t = 703.2–703.3 s, gNB 7 → 5 → 7 ping-pong).
-- **Not fixed here:** it changes A3 throughput records, so it needs its own before/after comparison.
 - Note: `System Time` is the ns-3 wall clock in whole seconds, so repeated `System Time` values are normal.
+
+### Bug 3 fix [code]
+
+- **Intent kept:** the released code starts counting the TTT one step after the A3 trigger. The patch keeps
+  that. It replaces `continue` with a flag `a3_entered_this_step` that skips only the TTT count in the trigger
+  step (`if ttt_started and not a3_entered_this_step`). The `connected_gnb` update at the end of the step then runs.
+- Not changed: the first-attach `continue` (A3 `:146`, CHO `:172`; once per UE at t = 0), the effective TTT of
+  0.2 s, and the stale `connected_rsrp` during TTT. These are decision-level or one-off issues (see Open).
+- This is a deviation from the released code. State it in the report.
+
+### Tests
+
+- Timing pin: A3 handover rows on two traces (slow 0 → 1 → 0: rows 14, 24; fast ping-pong: rows 14, 17).
+  Passes before and after the patch, so the decisions are unchanged.
+- Each serving-cell trace row is written exactly once (`System Time` of the test trace = step time). Failed before.
+- Fast ping-pong: one +20 ms row per handover. Failed before (rows 14, 15, 17 penalized; 15 is the repeat).
+- Full suite: 81 passed.
+
+### Smoke test (2 UEs × 1000 s), penalty-fix run vs. Bug 3 run
+
+`scripts/check_stale_rows.py` (output: `outputs/smoke-staterow/check_stale_rows.txt`) and `scripts/compare_runs.py`:
+
+| Algorithm | Repeated rows | `GNodeB` (decisions) | Rows that changed | Score |
+|---|---|---|---|---|
+| A3 | 25 → 0 | identical | exactly the 25 formerly repeated rows | 92789.107 → 92789.265 (+0.0002 %) |
+| CHO | 0 → 0 | identical | none (byte-identical) | identical |
+| SBGH | 0 → 0 | identical | none (byte-identical) | identical |
+| ideal-SBGH | 0 → 0 | identical | none (byte-identical) | identical |
+
+- Handover counts and times are identical (A3 7 and 18, CHO 7 and 16).
+- The running totals (`*Acc`) of A3 change in all later rows, because each is a running sum of a `*Diff` column.
+  The check confirms that every `*Acc` change equals the running sum of the `*Diff` changes in the 25 rows.
+- Example, UE-1: row 703.3 s now holds trace row 703.2 (RSRP −40.2941 dBm, before never written) without the
+  second +20 ms.
+- The first version of the row check failed (18,596 differing rows) because it also compared the running
+  totals. This was a flaw of the check, fixed as above, and not of the patch.
 
 ## Open
 
-1. Bug 3 above.
+1. **First-attach repeat [code].** `continue` at A3 `:146` and CHO `:172`: once per UE, the UE shows as attached
+   for one step with zero throughput, and the first trace row is not written. Recorded only.
 2. **A3 timing [code].** During TTT, A3 compares against the serving RSRP saved at A3 entry (stale), and the
    target is the best neighbour at TTT expiry, not the cell that triggered A3. A handover executes 2 measurement
    steps after A3 entry, so the effective TTT is 0.2 s, not 0.1 s. Not changed here.

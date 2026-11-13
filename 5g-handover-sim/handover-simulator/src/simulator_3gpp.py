@@ -136,6 +136,7 @@ def simulate_user(user=int,simDataframes=None, intervals=None, Hys=float, A3Offs
         # If NR timer expires then we need to check the events
         if nr_timer >= NrMeasureInt:
             nr_timer -= NrMeasureInt
+            a3_entered_this_step = False
             if best_gnb_id is not None:
                 best_rsrp = best_gnb["Rsrp"].values[0]
                 if not ttt_started and not handover_started and not nr_event_triggered:
@@ -151,7 +152,10 @@ def simulate_user(user=int,simDataframes=None, intervals=None, Hys=float, A3Offs
                                     logging.debug("A3 event detected. Starting TTT timer")
                                     ttt_started = True
                                     ttt_event = 3
-                                    continue;
+                                    # TTT counting starts in the next step, as in the released code.
+                                    # A `continue` here also skipped the connected_gnb update below,
+                                    # so the next output row repeated this step's row.
+                                    a3_entered_this_step = True
                 if nr_event_triggered:
                     
                     nr_event_triggered = False
@@ -164,7 +168,7 @@ def simulate_user(user=int,simDataframes=None, intervals=None, Hys=float, A3Offs
                     ttt_event = None
                         
 
-            if ttt_started:
+            if ttt_started and not a3_entered_this_step:
                 ttt_timer += interval
                 # Check A3-2 event
                 if ttt_event == 3:
