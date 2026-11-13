@@ -188,7 +188,10 @@ def simulate_user(user=int,simDataframes=None, intervals=None, Hys=float, A3Offs
                 if handover_remaining_time > 0:
                     connected_gnb = apply_penalty(connected_gnb, penalty_dict, handover_remaining_time,interval)
                     handover_remaining_time -= interval
-                    
+                # The handover is complete when its interruption time is over.
+                # Reset the flag so that A3 evaluation starts again on the new serving cell.
+                if handover_started and handover_remaining_time <= 0:
+                    handover_started = False
 
             else:
                 connected_gnb = None

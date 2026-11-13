@@ -84,3 +84,33 @@ def test_simulate_user_performs_handover_when_a3_condition_holds_through_ttt():
     assert connected_gnbs[1] == 0  # starts on gNB 0
     assert connected_gnbs[-1] == 1  # ends up handed over to gNB 1
     assert any(r["Handovers"] for r in result)
+
+
+def serving_cell_sequence(result):
+    """Serving gNBs in order of use, without repeats and without the unattached start."""
+    cells = []
+    for r in result:
+        gnb = r["GNodeB"]
+        if gnb is not None and (not cells or cells[-1] != gnb):
+            cells.append(gnb)
+    return cells
+
+
+def test_simulate_user_can_hand_over_again_after_first_handover():
+    # Regression: handover_started was never reset, so a UE could hand over at most once.
+    # gNB 0 is strong, then gNB 1, then gNB 0 again (30 dB swings, A3 margin is 8 dB).
+    times = [round(0.1 * i, 2) for i in range(30)]
+    dataframes = [
+        make_gnb_trace(times, rsrp_values=[-70] * 10 + [-100] * 10 + [-70] * 10),
+        make_gnb_trace(times, rsrp_values=[-100] * 10 + [-70] * 10 + [-100] * 10),
+    ]
+    simDataframes = [dataframes]
+
+    result = simulator_3gpp.simulate_user(
+        user=0, simDataframes=simDataframes, intervals=times,
+        Hys=5, A3Offset=3, NrMeasureInt=0.1, interval=0.1,
+        DECISION_PARAMETER="Rsrp", TTT=0.1, penalty_time=0.1,
+        packetSize=100, penalty_dict={"Latency": 0.02},
+    )
+
+    assert serving_cell_sequence(result) == [0, 1, 0]
