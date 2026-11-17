@@ -152,6 +152,34 @@ handover counts are identical.
 - The first version of the row check failed (18,596 differing rows) because it also compared the running
   totals. This was a flaw of the check, fixed as above, and not of the patch.
 
+## Merge with the DDQN line
+
+Branch `integrate/fixes-and-ddqn`, merge commit `9d01d26` = `80278fb` (the three fixes) + `7cf5b10`
+(`feat/ddqn-save-load`: DDQN fast path, paper schedule, `train_ddqn.py`, save/load). Merge base `afe4477`.
+`main` was fast-forwarded to this branch on 2026-11-16 (no merge commit).
+
+- No file is changed on both sides. The merged tree equals the `git merge-tree` dry run.
+- `run_replay.py` (DDQN side) now reads `<dataset>/parameters.json`. Its values equal the built-in ones used in the
+  smoke tests above (checked key by key; `nUEs` is set per run).
+- The uncommitted edit in `experiments/2026-11-01/scripts/run_replay.py` ("run_replay" → "ay" in the usage line and
+  two print strings) blocked the merge. It was stashed, then dropped as a mistake (user decision, 2026-11-13).
+  `run_replay.py` now equals the committed version.
+
+Checks on `9d01d26`:
+
+| Check | Result |
+|---|---|
+| `tests/` (TF stubs) | 99 passed |
+| `tests_tf/` (real TF, `experiments/2026-11-01/.venv-tf`) | 6 passed |
+| Replay smoke, 2 UEs × 1000 s, vs. Bug 3 run (`outputs/smoke-merged`) | `results/` byte-identical |
+| DDQN smoke, 3 UEs, 5 episodes, stride 100, seed 0 (`outputs/ddqn-smoke-merged`, 145 s) | `rewards.csv`, `scenario.csv`, `scenario-score.txt`, `ue-ideal/`, `ue-restricted/`, `gnb/` byte-identical to `experiments/2026-11-01/outputs/ddqn-smoke-3ue-5ep` |
+| Same DDQN smoke on pre-merge `7cf5b10` (temporary worktree) | all non-PNG outputs byte-identical to the merge |
+| Clean-state rerun after dropping the edit (`outputs/smoke-clean`, `outputs/ddqn-smoke-clean`) | replay: `results/` byte-identical to the Bug 3 run, handover counts unchanged, Bug 3 check PASS, wrapper prints `[run_replay]`; DDQN: byte-identical to the reference; no tracebacks |
+
+The DDQN smoke prints 5 × `RuntimeWarning: invalid value encountered in scalar divide` at `occupation.py:35`
+(queueing-delay formula). The pre-merge `7cf5b10` prints the same 5, so the warning is not from the merge. Its cause and
+whether NaN values reach DDQN metrics are not checked (Open).
+
 ## Open
 
 1. **First-attach repeat [code].** `continue` at A3 `:146` and CHO `:172`: once per UE, the UE shows as attached
@@ -163,7 +191,8 @@ handover counts are identical.
    counter. No metric uses this column (`summarize.py` counts `GNodeB` changes). Not changed here.
 4. **CHO FR2 TTT [code].** `simulate_user` defaults `TTT_FR2` to 2 × TTT, but `simulate_3gpp_cho_handover`
    passes 1 × TTT. The code comments say 2×. Not changed here.
-5. Rerun the full N = 1…20 sweep (`experiments/2026-11-01/scripts/sweep.sh`) with the fix. All earlier A3/CHO
-   results and SBGH-vs-A3 gains are invalid.
-6. `experiments/2026-11-01/scripts/run_replay.py` has an uncommitted change that replaced "run_replay" with "ay"
-   in a docstring and two print strings. It looks accidental. Only strings changed, so the smoke run is not affected.
+5. Rerun the full N = 1…20 sweep (`experiments/2026-11-01/scripts/sweep.sh`) on `integrate/fixes-and-ddqn`
+   (all three fixes). All earlier A3/CHO results and SBGH-vs-A3 gains are invalid.
+6. ~~Stray "ay" edit in `run_replay.py`~~: dropped 2026-11-13.
+7. **DDQN `RuntimeWarning` at `occupation.py:35` [data].** 5 times in the 3-UE DDQN smoke, before and after the merge.
+   Find which input gives the invalid division, and whether NaN reaches DDQN latency metrics.
