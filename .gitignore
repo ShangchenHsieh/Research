@@ -5,14 +5,14 @@
 .claude/
 .codex/
 
-# The cloned simulator is an independent Git repository.
+# Implementation plans (local only)
 docs/superpowers/
 
 # Derived knowledge-graph artifacts
 graphify-out/
 
 # Papers and private/administrative documents
-literature/**/*.pdf
+literature/
 forms/
 
 /legacy
@@ -44,4 +44,7 @@ __pycache__/
 .venv/
 venv/
 env/
+
+AGENTS.md
+CLAUDE.md
 
