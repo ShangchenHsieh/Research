@@ -71,6 +71,9 @@ class FakeAgent:
     def replay(self, batch_size):
         self.log.append(("replay", self.id, len(self.memory)))
 
+    def end_episode(self):
+        self.log.append(("end_episode", self.id))
+
 
 def released_train(env, agents, intervals, episodes, nUEs):
     rewards, thr_episode_list = [], []
@@ -157,20 +160,41 @@ def test_thin_dataframes_takes_first_of_each_group():
             pd.testing.assert_frame_equal(df, df_same)
 
 
-def test_train_agents_matches_released_loop(scenario):
+def test_train_agents_matches_released_loop_before_the_last_step(scenario):
+    # One episode. Up to the last step the agent calls equal the released loop's. The released
+    # loop then (a) stored the last transition with done=False for UE 0 only, because it broke
+    # out of the UE loop, and (b) ran one more step on the reset environment.
     traces = make_traces(3, 2, 250)
     env_r, agents_r, intervals, log_r = build(scenario, traces, 3)
     # Released bug: episode_traces is never filled, so every episode throughput is NaN.
     with pytest.warns(RuntimeWarning, match="Mean of empty slice"), np.errstate(invalid="ignore"):
-        ref = released_train(env_r, agents_r, intervals, 3, 3)
+        ref = released_train(env_r, agents_r, intervals, 1, 3)
     assert np.isnan(ref[1]).all()
     env_n, agents_n, _, log_n = build(scenario, traces, 3)
-    new = sgd.train_agents(env_n, agents_n, intervals, 3, 3)
-    assert log_n == log_r  # the throughput fix does not change any agent call
-    assert any(c[0] == "replay" for c in log_n)  # the replay path is exercised
-    np.testing.assert_array_equal(new[0], ref[0])
-    assert new[2] == ref[2]
-    # new[1] (the fixed throughput) is checked in test_ddqn_throughput.py
+    sgd.train_agents(env_n, agents_n, intervals, 1, 3)
+    acts_n = [c for c in log_n if c[0] == "act"]
+    acts_r = [c for c in log_r if c[0] == "act"]
+    assert len(acts_n) == (len(intervals) - 1) * 3 and len(acts_r) == len(intervals) * 3
+    assert acts_n == acts_r[:len(acts_n)]
+    replays = [c for c in log_n if c[0] == "replay"]
+    assert replays and replays == [c for c in log_r if c[0] == "replay"]
+
+
+def test_train_last_transition_of_each_episode_is_terminal_for_every_ue(scenario):
+    traces = make_traces(3, 2, 50)
+    env, agents, intervals, log = build(scenario, traces, 3)
+    sgd.train_agents(env, agents, intervals, 2, 3)
+    for ue in range(3):
+        dones = [c[4] for c in log if c[0] == "remember" and c[1] == ue]
+        steps = len(intervals) - 1  # is_done() after len(intervals) - 1 steps
+        assert dones == ([False] * (steps - 1) + [True]) * 2
+
+
+def test_train_ends_each_episode_once_per_agent(scenario):
+    traces = make_traces(2, 2, 50)
+    env, agents, intervals, log = build(scenario, traces, 2)
+    sgd.train_agents(env, agents, intervals, 3, 2)
+    assert [c for c in log if c[0] == "end_episode"] == [("end_episode", 0), ("end_episode", 1)] * 3
 
 
 def test_evaluate_agents_matches_released_loop(scenario):
@@ -181,11 +205,19 @@ def test_evaluate_agents_matches_released_loop(scenario):
     env_n, agents_n, _, log_n = build(scenario, traces, 3)
     rewards_n = [[0.5] for _ in range(3)]
     new_traces = sgd.evaluate_agents(env_n, agents_n, 3, rewards_n, online=True)
-    assert log_n == log_r
+    assert [c for c in log_n if c[0] != "end_episode"] == log_r
     assert rewards_n == rewards_r
     assert len(new_traces) == len(ref_traces) == 3
     for a, b in zip(new_traces, ref_traces):
         pd.testing.assert_frame_equal(a, b)
+
+
+def test_online_evaluation_ends_an_episode_every_100_intervals(scenario):
+    # Table 6: 100 intervals per episode. 250 rows -> 249 steps -> 2 episode ends per agent.
+    traces = make_traces(2, 2, 250)
+    env, agents, _, log = build(scenario, traces, 2)
+    sgd.evaluate_agents(env, agents, 2, [[] for _ in range(2)], online=True)
+    assert [c for c in log if c[0] == "end_episode"] == [("end_episode", 0), ("end_episode", 1)] * 2
 
 
 def test_frozen_evaluation_does_not_learn(scenario):
@@ -253,3 +285,54 @@ def test_defaults_match_released_call(scenario, tmp_path, monkeypatch):
                                   {"Latency": 0.020}, 0.1)
     assert record["train"] == {"env_intervals": 200, "intervals": 200, "episodes": 900}
     assert record["eval"] == {"env_intervals": 200, "online": True}
+
+
+# ---- 2026-11-28: executed action (minimum stay, issue 7) and held-out training trace (issue 3) ----
+
+@pytest.mark.parametrize("loop", ["train", "evaluate"])
+def test_loops_store_the_action_the_environment_executes(scenario, loop):
+    traces = make_traces(2, 2, 60)
+    env, agents, intervals, log = build(scenario, traces, 2)
+    env.allowed_action = lambda ue_id, action: 1  # e.g. a UE held on gNB 1 by min_stay
+    if loop == "train":
+        sgd.train_agents(env, agents, intervals, 1, 2)
+    else:
+        sgd.evaluate_agents(env, agents, 2, [[] for _ in range(2)], online=True)
+    assert {c[2] for c in log if c[0] == "remember"} == {1}
+
+
+def _envs(monkeypatch):
+    made = []
+    real = sgd.Environment
+
+    def spy(*a, **kw):
+        env = real(*a, **kw)
+        made.append(env)
+        return env
+
+    monkeypatch.setattr(sgd, "Environment", spy)
+    return made
+
+
+def test_min_stay_reaches_training_and_evaluation_environments(scenario, tmp_path, monkeypatch):
+    traces = make_traces(2, 2, 200)
+    intervals = traces[0][0]["Time"].unique()
+    _patch(monkeypatch, scenario)
+    made = _envs(monkeypatch)
+    sgd.simulate_gti_dqn_handover(2, False, str(tmp_path), 2, INTERVAL, traces, intervals, scenario, 1000,
+                                  {"Latency": 0.020}, 0.1, episodes=1, train_stride=10, min_stay=2)
+    assert len(made) == 2 and all(e.min_stay == 2 for e in made)
+
+
+def test_held_out_training_trace(scenario, tmp_path, monkeypatch):
+    test_traces, train_traces = make_traces(2, 2, 200, seed=0), make_traces(2, 2, 300, seed=1)
+    intervals = test_traces[0][0]["Time"].unique()
+    record = _patch(monkeypatch, scenario)
+    made = _envs(monkeypatch)
+    sgd.simulate_gti_dqn_handover(2, False, str(tmp_path), 2, INTERVAL, test_traces, intervals, scenario, 1000,
+                                  {"Latency": 0.020}, 0.1, episodes=1, train_stride=10,
+                                  train_dataframes=train_traces)
+    assert record["train"]["env_intervals"] == 30  # 300 rows of the training trace, stride 10
+    assert record["eval"]["env_intervals"] == 200
+    train_env = next(e for e in made if len(e.intervals) == 30)
+    assert train_env.dataframe[0][0]["Rsrp"].iloc[1] == train_traces[0][0]["Rsrp"].iloc[10]

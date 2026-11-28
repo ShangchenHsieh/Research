@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from environment import Environment
+from environment import Environment, quantize_occupation, quantize_rsrp
 
 
 def make_gnb_df(throughput, rsrp, n_rows=2):
@@ -112,18 +112,48 @@ def test_calculate_bandwidth_occupation_consolidated_based_on_connections(scenar
     assert occupation_gnb0 == pytest.approx(user_bw / gnb_bw)
 
 
-def test_get_observation_discretizes_rsrp_and_occupation(scenario):
-    # Bucketing is by successive `< threshold` checks (-60/-80/-100/-120), so a value
-    # that is *more* negative than -60 (e.g. -90) hits the first branch (bucket 0),
-    # while a value *less* negative than -60 (e.g. -50) falls through to the last (bucket 4).
+# Table 9 of Rua-Estevez et al. (OJCOMS 2026): RSRP (dBm) -> input value.
+# The last row of the table prints "r >= -120"; it must be "r <= -120" (else it overlaps every row).
+@pytest.mark.parametrize("rsrp, expected", [
+    (-15.0, 0.0), (-59.99, 0.0),            # r > -60
+    (-60.0, 0.25), (-79.99, 0.25),          # -80 < r <= -60
+    (-80.0, 0.5), (-99.99, 0.5),            # -100 < r <= -80
+    (-100.0, 0.75), (-119.99, 0.75),        # -120 < r <= -100
+    (-120.0, 1.0), (-140.0, 1.0),           # r <= -120
+    (float("-inf"), 1.0),                   # no measurement: weakest level
+])
+def test_quantize_rsrp_follows_table_9(rsrp, expected):
+    assert quantize_rsrp(rsrp) == expected
+
+
+# Table 10: occupation -> input value.
+@pytest.mark.parametrize("occupation, expected", [
+    (0.0, 0.0),
+    (1e-9, 0.25), (0.5, 0.25),              # 0 < rho <= 0.5
+    (0.500001, 0.5), (0.75, 0.5),           # 0.5 < rho <= 0.75
+    (0.750001, 0.75), (0.999, 0.75),        # 0.75 < rho < 1
+    (1.0, 1.0), (2.5, 1.0),                 # rho >= 1
+])
+def test_quantize_occupation_follows_table_10(occupation, expected):
+    assert quantize_occupation(occupation) == expected
+
+
+def test_get_observation_uses_table_9_and_table_10(scenario):
+    # Input layer of 2g + 1 values (Sec. V-A): g RSRP levels, the serving gNB, g occupation levels.
     env = make_environment(scenario, [[(10.0e6, -50), (0, -90)]])
     env.connections[0] = 1
-    env.gnb_occupation = [0, 0.6]  # bucket 0, bucket 2
+    env.gnb_occupation = [0, 0.6]
 
     observation = env.get_observation(0)
 
-    # [rsrp_gnb0_bucket, rsrp_gnb1_bucket, connection, occupation_gnb0_bucket, occupation_gnb1_bucket]
-    np.testing.assert_array_equal(observation, np.array([4, 0, 1, 0, 2], dtype=np.float32))
+    np.testing.assert_array_equal(observation, np.array([0.0, 0.5, 1, 0.0, 0.5], dtype=np.float32))
+
+
+def test_get_observation_separates_strong_and_weak_rsrp_below_minus_60(scenario):
+    # Released code: every RSRP below -60 dBm gave the same level (issue 1).
+    env = make_environment(scenario, [[(10.0e6, -65), (0, -110)]])
+    obs = env.get_observation(0)
+    assert obs[0] != obs[1]
 
 
 def test_step_admits_ues_sequentially_and_updates_occupation(scenario):
@@ -198,3 +228,79 @@ def test_get_reward_degrades_when_consolidated_and_over_capacity(scenario):
     base_reward = 10.0e6 / 3.85e8
     expected = base_reward * (1 / 2.0)
     assert reward == pytest.approx(expected)
+
+
+# ---- Handover cost in the DDQN (issues 4-6) and minimum stay (issue 7), 2026-11-28 ----
+
+def make_switching_env(scenario, penalty_dict, penalty_time, n_rows=4, min_stay=0):
+    dataframe = [[make_gnb_df(10.0e6, -70, n_rows), make_gnb_df(20.0e6, -70, n_rows)]]
+    for df in dataframe[0]:
+        for c in ("RxPackets", "RxBytes", "TxPackets", "TxBytes"):
+            df[c + "Diff"] = df[c]
+    return Environment(dataframe=dataframe, intervals=list(range(n_rows)), scenario=scenario, nUes=1,
+                       interval_duration=0.1, packet_size=100, penalty_dict=penalty_dict,
+                       penalty_time=penalty_time, min_stay=min_stay)
+
+
+def test_reward_on_a_handover_step_uses_the_interrupted_throughput(scenario):
+    env = make_switching_env(scenario, {"Interruption": 1.0}, 0.02)
+    env.set_action(0, 0); env.step()                      # first attach: not a handover
+    assert env.get_reward(0) == pytest.approx(10.0e6 / 3.85e8)
+    env.set_action(0, 1); env.step()                      # handover 0 -> 1
+    assert env.get_reward(0) == pytest.approx(0.8 * 20.0e6 / 3.85e8)
+    env.set_action(0, 1); env.step()                      # 20 ms timer is over
+    assert env.get_reward(0) == pytest.approx(20.0e6 / 3.85e8)
+
+
+def test_reward_with_the_released_latency_penalty_is_unchanged(scenario):
+    env = make_switching_env(scenario, {"Latency": 0.020}, 0.1)
+    env.set_action(0, 0); env.step()
+    env.set_action(0, 1); env.step()
+    assert env.get_reward(0) == pytest.approx(20.0e6 / 3.85e8)
+
+
+def record_switch(env):
+    env.start_trace_recording()
+    for gnb in (0, 1, 1):
+        env.set_action(0, gnb)
+        env.step()
+    env.stop_trace_recording()
+    return env.get_traces()[0]
+
+
+def test_traces_use_the_configured_latency_penalty(scenario):
+    # Released code: +0.020 hard-coded, whatever penalty_dict held.
+    trace = record_switch(make_switching_env(scenario, {"Latency": 0.050}, 0.1))
+    np.testing.assert_allclose(trace["Latency"].to_numpy(), [0.01, 0.06, 0.01, 0.01])  # step() records one extra row at the end
+
+
+def test_traces_apply_the_interruption_on_the_handover_row(scenario):
+    trace = record_switch(make_switching_env(scenario, {"Interruption": 1.0}, 0.02))
+    np.testing.assert_allclose(trace["Throughput"].to_numpy(), [10.0e6, 16.0e6, 20.0e6, 20.0e6])
+    np.testing.assert_allclose(trace["Latency"].to_numpy(), [0.01, 0.012, 0.01, 0.01])
+
+
+@pytest.mark.parametrize("min_stay, executed", [
+    (0, [0, 1, 0, 1, 0, 1]),   # released: the action is executed at every step
+    (3, [0, 0, 0, 1, 1, 1]),   # at least 3 intervals on a cell before the next handover
+])
+def test_min_stay_holds_the_serving_cell(scenario, min_stay, executed):
+    env = make_switching_env(scenario, None, 0.1, n_rows=7, min_stay=min_stay)
+    got = []
+    for wanted in (0, 1, 0, 1, 0, 1):
+        action = env.allowed_action(0, wanted)
+        env.set_action(0, action)
+        env.step()
+        got.append(env.connections[0])
+    assert got == executed
+
+
+def test_min_stay_does_not_block_the_first_attach(scenario):
+    env = make_switching_env(scenario, None, 0.1, min_stay=5)
+    assert env.allowed_action(0, 1) == 1
+
+
+def test_trace_columns_keep_the_released_order(scenario):
+    trace = record_switch(make_switching_env(scenario, {"Latency": 0.020}, 0.1))
+    assert list(trace.columns[-5:]) == ["RxPacketsAcc", "RxBytesAcc", "TxPacketsAcc", "TxBytesAcc", "Handovers"]
+    assert trace["Handovers"].tolist() == [0, 1, 1, 1]

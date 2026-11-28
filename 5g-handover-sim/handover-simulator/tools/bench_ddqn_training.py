@@ -26,7 +26,8 @@ ENV_PARTS = ("observe", "set_action", "step", "reward", "remember")
 INTERVAL_S = 0.1
 PACKET_SIZE = 1000
 PENALTY = {"Latency": 0.020}
-# Released agent schedule (dqn.py): epsilon starts at 0.9, x0.995 per replay while > 0.01.
+# Released agent schedule (dqn.py before 2026-11-28): epsilon starts at 0.9, x0.995 per replay while > 0.01.
+# dqn.py now decays epsilon once per episode (end_episode); this timing model keeps the released schedule.
 EPS0, EPS_MIN, EPS_DECAY = 0.9, 0.01, 0.995
 REPLAY_EVERY, REPLAY_BATCH = 100, 100
 

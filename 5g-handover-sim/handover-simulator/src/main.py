@@ -21,6 +21,7 @@ from utils import *
 from simulator_3gpp import simulate_3gpp_handover
 from simulator_3gpp_rel16 import simulate_3gpp_cho_handover
 from simulator_sbgh import simulate_ideal_sbgh_handover, simulate_sbgh_handover
+from handover_metrics import write_handover_metrics
 
 import warnings
 warnings.filterwarnings("ignore")
@@ -218,9 +219,7 @@ if __name__ == "__main__":
     default_trayectoryTime = 5.0  # Default time for the trajectory in seconds
     default_alpha = 5000.0  # Default alpha parameter for the scoring function
     default_beta = 1000.0  # Default beta parameter for the scoring function
-    # Definition of the penalty dictionary to simulate the penalty for the handover
-    penalty_dict = {}
-    penalty_dict["Latency"] = 0.020 
+    # The handover penalty (penalty_dict, penalty_time) is built from --hoCost after parsing.
 
     
 
@@ -248,6 +247,14 @@ if __name__ == "__main__":
     parser.add_argument("--A3Offset",type=float, default=default_A3Offset, help="A3 NR Measurement Event offset in dBm")
     parser.add_argument( "--ttt", type=float, default=default_timeToTrigger, help="Time to trigger for NR Measurement Event in seconds")
     parser.add_argument("--HOInterval", type=float, default=default_HOInterval, help="Handover interval in seconds")
+    parser.add_argument("--hoCost", choices=HANDOVER_COST_MODELS, default="latency",
+                        help="Handover cost model for all algorithms. latency (released): +20 ms on the row mean "
+                             "latency for HOInterval s. interruption: no data for --hoInterruption s after each "
+                             "handover (lower throughput, buffered-packet latency; also lowers the DDQN reward).")
+    parser.add_argument("--hoInterruption", type=float, default=0.020,
+                        help="Handover interruption time in seconds for --hoCost interruption (default 0.020)")
+    parser.add_argument("--ddqnMinStay", type=int, default=0,
+                        help="DDQN: minimum number of intervals on a gNB before the next handover (0 = released)")
     parser.add_argument("--alpha", type=float, default=default_alpha, help="Alpha parameter for the scoring function")
     parser.add_argument("--beta", type=float, default=default_beta, help="Beta parameter for the scoring function")
     parser.add_argument("--wp", type=str,  default=default_wpFile, help="Path to the waypoints file")
@@ -279,6 +286,7 @@ if __name__ == "__main__":
     bitRate = args.bitRate
     timeToTrigger = args.ttt
     HOInterval = args.HOInterval
+    penalty_dict, penalty_time = handover_penalty(args.hoCost, args.hoInterruption, HOInterval)
     speed = args.speed
     trayectoryTime = args.trayectoryTime
     packetSize = args.packetSize
@@ -495,8 +503,10 @@ if __name__ == "__main__":
     #plot all the throughput for each user
     #plot_throughput(simDataframes, nUEs, nGnb, traces_sim_folder)
     #plot_rsrp(simDataframes, nUEs, nGnb, traces_sim_folder)
-    simulate_3gpp_handover(nUEs, debug, traces_sim_folder, nGnb, Hys, A3Offset, NrMeasureInt, interval, DECISION_PARAMETER, timeToTrigger, HOInterval, intervals, simDataframes, scenario, packetSize, penalty_dict)
-    simulate_3gpp_cho_handover(nUEs, debug, traces_sim_folder, nGnb, Hys, A3Offset, NrMeasureInt, interval, DECISION_PARAMETER, timeToTrigger, HOInterval, intervals, simDataframes, scenario, packetSize, penalty_dict, bands)
-    simulate_sbgh_handover(nUEs,debug,traces_sim_folder, nGnb, interval ,simDataframes ,intervals ,scenario, packetSize, alpha, beta, penalty_dict, HOInterval)
-    simulate_ideal_sbgh_handover(nUEs,debug,traces_sim_folder, nGnb, interval ,simDataframes ,intervals ,scenario, packetSize, alpha, beta, penalty_dict, HOInterval)
-    simulate_gti_dqn_handover(nUEs,debug,traces_sim_folder, nGnb, interval ,simDataframes ,intervals ,scenario, packetSize,penalty_dict, HOInterval)
+    simulate_3gpp_handover(nUEs, debug, traces_sim_folder, nGnb, Hys, A3Offset, NrMeasureInt, interval, DECISION_PARAMETER, timeToTrigger, penalty_time, intervals, simDataframes, scenario, packetSize, penalty_dict)
+    simulate_3gpp_cho_handover(nUEs, debug, traces_sim_folder, nGnb, Hys, A3Offset, NrMeasureInt, interval, DECISION_PARAMETER, timeToTrigger, penalty_time, intervals, simDataframes, scenario, packetSize, penalty_dict, bands)
+    simulate_sbgh_handover(nUEs,debug,traces_sim_folder, nGnb, interval ,simDataframes ,intervals ,scenario, packetSize, alpha, beta, penalty_dict, penalty_time)
+    simulate_ideal_sbgh_handover(nUEs,debug,traces_sim_folder, nGnb, interval ,simDataframes ,intervals ,scenario, packetSize, alpha, beta, penalty_dict, penalty_time)
+    simulate_gti_dqn_handover(nUEs,debug,traces_sim_folder, nGnb, interval ,simDataframes ,intervals ,scenario, packetSize,penalty_dict, penalty_time, min_stay=args.ddqnMinStay)
+    # Handover rate, ping-pong rate and dwell time of every algorithm -> results/handover-metrics.csv
+    print(f"Handover metrics: {write_handover_metrics(os.path.join(traces_sim_folder, 'results'), interval)}")

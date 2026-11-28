@@ -35,6 +35,8 @@ The event must remain true for the entire TTT window before a handover is execut
 
 After each handover, a short service interruption is modelled by degrading the `Latency` column of the new serving cell by `penalty_dict["Latency"]` (default 20 ms) for one `penalty_time` period.
 
+`main.py --hoCost interruption --hoInterruption T` (and `train_ddqn.py --ho-cost interruption`) selects a second model for all algorithms: the UE receives no data for `T` seconds after each handover (`penalty_time = T`). In a row of length Δ with gap share c = min(T, Δ)/Δ, `Throughput`, `RxBytesDiff` and `RxPacketsDiff` are scaled by (1 − c); the packets that arrived during the gap were buffered, so the row mean latency increases by c · cΔ/2 (2 ms for T = 20 ms, Δ = 100 ms). The DDQN reward uses the penalized throughput. The default (`latency`) keeps the released model.
+
 ---
 
 ## 2. 3GPP Rel.16 Conditional Handover (CHO)
@@ -123,11 +125,11 @@ It uses a **Double DQN** architecture (separate policy and target networks) to r
 
 ### State space
 
-At each decision step the agent observes, for every gNB:
+At each decision step the agent observes 2g + 1 values (g gNBs, Sec. V-A of the paper):
 
-- RSRP
-- Instantaneous throughput
-- gNB bandwidth occupation level
+- RSRP of each gNB, quantized as in Table 9: > −60 dBm → 0, (−80, −60] → 0.25, (−100, −80] → 0.5, (−120, −100] → 0.75, ≤ −120 dBm or no measurement → 1
+- the serving gNB index (−1 if none)
+- occupation of each gNB, quantized as in Table 10: 0 → 0, (0, 0.5] → 0.25, (0.5, 0.75] → 0.5, (0.75, 1) → 0.75, ≥ 1 → 1
 
 ### Action space
 
@@ -135,7 +137,9 @@ Discrete: select one of the $N_\text{gNB}$ available gNodeBs.
 
 ### Reward
 
-Derived from the throughput received after taking the action, minus any handover penalty incurred.
+Throughput of the serving gNB / 3.85e8, or −1 if the action was not admitted (occupation) or the UE has no gNB. With `--hoCost interruption`, the throughput of a handover interval is the interrupted throughput; the released latency penalty does not change the reward.
+
+Optional: `min_stay` (`main.py --ddqnMinStay N`, `train_ddqn.py --min-stay N`) holds a UE on its serving gNB for at least N intervals before the next handover; the stored action is the executed one. Default 0 (a handover is possible at every interval).
 
 ### Neural network
 
@@ -151,12 +155,13 @@ Optimizer: Adam
 |----------------|-------|
 | Discount factor γ | 0.9 |
 | Replay memory size | 500 |
-| Batch size | variable |
+| Batch size | 100 (replay every 100 intervals) |
 | Initial ε (exploration) | 0.9 |
 | Min ε | 0.01 |
-| ε decay | 0.995 per replay step |
-| Target network sync rate | every 10 replay steps |
-| Learning rate | 0.01 |
+| ε decay | 0.995 per episode (Table 6) |
+| Target network sync rate | every 10 episodes (Table 6); the target starts as a copy of the policy network |
+| Learning rate | 0.01 (Adam) |
+| Episode | one pass over the training trace; in the online evaluation, 100 intervals |
 
 ### Training loop
 
@@ -167,4 +172,4 @@ Optimizer: Adam
 
 $$y = r + \gamma \cdot Q(s', \arg\max_{a'} Q(s', a'; \theta); \theta^-)$$
 
-1. Every `sync_rate` steps the target network weights $\theta^-$ are copied from the policy network.
+1. Every `sync_rate` episodes the target network weights $\theta^-$ are copied from the policy network.

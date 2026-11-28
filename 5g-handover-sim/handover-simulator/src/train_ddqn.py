@@ -14,6 +14,12 @@ Saved model: <out>/results/DDQN/train_results/ after training, and train_results
 after online evaluation. --load <folder> skips training and evaluates the agents saved there
 (e.g. train on a cluster, evaluate later).
 
+Options added on 2026-11-28 (defaults = paper protocol / released code):
+  --ho-cost interruption --ho-interruption 0.02   handover cost that lowers throughput and the reward
+  --min-stay N                                    minimum N intervals on a gNB between handovers
+  --train-trace <folder>                          train on another mobility realization (held-out test)
+<out>/results/handover-metrics.csv gives the handover rate, ping-pong rate and dwell time.
+
 Usage:
   python train_ddqn.py --trace <zenodo>/dataset --out <dir> [--n-ues 10] [--episodes 900]
                        [--train-stride 100] [--frozen-eval] [--seed 0]
@@ -35,8 +41,7 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 os.environ.setdefault("MPLBACKEND", "Agg")
 
 HERE = Path(__file__).resolve().parent
-PENALTY = {"Latency": 0.020}  # main.py's penalty_dict
-PENALTY_TIME = 0.1            # main.py passes HOInterval (default 0.1 s)
+HO_INTERVAL = 0.1  # main.py's default HOInterval: penalty time of the released latency cost
 
 
 def add_interval_columns(sim_dataframes, interval: float) -> None:
@@ -61,6 +66,12 @@ def main() -> None:
     ap.add_argument("--load", type=Path, default=None,
                     help="Folder with saved agents (agent_model_<ue>.weights.h5, ...); skips training")
     ap.add_argument("--sc", type=Path, default=HERE / "../scenario/sc.txt", help="Scenario file")
+    ap.add_argument("--ho-cost", choices=("latency", "interruption"), default="latency",
+                    help="latency (released): +20 ms latency; interruption: no data for --ho-interruption s")
+    ap.add_argument("--ho-interruption", type=float, default=0.020, help="Interruption time (s), --ho-cost interruption")
+    ap.add_argument("--min-stay", type=int, default=0, help="Minimum intervals on a gNB between handovers (0 = released)")
+    ap.add_argument("--train-trace", type=Path, default=None,
+                    help="Folder (same layout as --trace) of another mobility realization to train on")
     args = ap.parse_args()
 
     trace, out = args.trace.resolve(), args.out.resolve()
@@ -77,8 +88,9 @@ def main() -> None:
     sys.path.insert(0, str(HERE))
     import keras
     import tensorflow as tf
+    from handover_metrics import write_handover_metrics
     from simulator_gti_dqn import simulate_gti_dqn_handover
-    from utils import load_dataframes, parse_scenario_file
+    from utils import handover_penalty, load_dataframes, parse_scenario_file
 
     keras.utils.set_random_seed(args.seed)  # Python, NumPy and TensorFlow
     tf.config.experimental.enable_op_determinism()
@@ -87,6 +99,14 @@ def main() -> None:
     dfs = load_dataframes(str(trace), n_ues, n_gnbs)
     add_interval_columns(dfs, params["interval"])
     intervals = dfs[0][0]["Time"].unique()
+    train_dfs = None
+    if args.train_trace is not None:
+        train_trace = args.train_trace.resolve()
+        if train_trace == trace:
+            sys.exit("--train-trace must differ from --trace")
+        train_dfs = load_dataframes(str(train_trace), n_ues, n_gnbs)
+        add_interval_columns(train_dfs, params["interval"])
+    penalty, penalty_time = handover_penalty(args.ho_cost, args.ho_interruption, HO_INTERVAL)
 
     out.mkdir(parents=True, exist_ok=True)
     log_path = out / "train_ddqn.log"
@@ -96,19 +116,21 @@ def main() -> None:
     t0 = time.time()
     with open(log_path, "w") as log, contextlib.redirect_stdout(log):
         simulate_gti_dqn_handover(n_ues, params["debug"], str(out), n_gnbs, params["interval"], dfs, intervals,
-                                  scenario, params["packetSize"], PENALTY, PENALTY_TIME,
+                                  scenario, params["packetSize"], penalty, penalty_time,
                                   episodes=args.episodes, train_stride=args.train_stride,
                                   online_eval=not args.frozen_eval,
-                                  load_dir=str(load_dir) if load_dir else None)
+                                  load_dir=str(load_dir) if load_dir else None,
+                                  min_stay=args.min_stay, train_dataframes=train_dfs)
+    metrics = write_handover_metrics(out / "results", params["interval"])
     wall = time.time() - t0
     run = {
         "args": {k: str(v) for k, v in vars(args).items()}, "n_ues": n_ues, "trained": load_dir is None,
         "trace_parameters": params,
-        "penalty": PENALTY, "penalty_time": PENALTY_TIME, "wall_time_s": round(wall, 1),
+        "penalty": penalty, "penalty_time": penalty_time, "wall_time_s": round(wall, 1),
         "versions": {"python": platform.python_version(), "tensorflow": tf.__version__, "keras": keras.__version__},
     }
     (out / "ddqn_run.json").write_text(json.dumps(run, indent=2) + "\n")
-    print(f"DDQN finished in {wall:.1f} s -> {out / 'results' / 'DDQN'}", flush=True)
+    print(f"DDQN finished in {wall:.1f} s -> {out / 'results' / 'DDQN'}; handover metrics: {metrics}", flush=True)
 
 
 if __name__ == "__main__":

@@ -9,13 +9,49 @@ HIGH_SATURATION = 3 # 1- user throughput < oc < 1
 EXTREME_SATURATION = 4 # oc = 1
 
 SPECTRAL_EFFICIENCY = 4 # bps/Hz
+
+
+def quantize_rsrp(rsrp):
+    """RSRP (dBm) -> DDQN input value, Table 9 of Rua-Estevez et al. (OJCOMS 2026).
+
+    > -60 -> 0, (-80, -60] -> 0.25, (-100, -80] -> 0.5, (-120, -100] -> 0.75, <= -120 -> 1.
+    A missing measurement (-inf) gets the weakest level, 1. The released code tested the
+    thresholds with `<` from -60 downwards, so only 0 (< -60) and 4 (>= -60) occurred.
+    """
+    if rsrp > -60:
+        return 0.0
+    if rsrp > -80:
+        return 0.25
+    if rsrp > -100:
+        return 0.5
+    if rsrp > -120:
+        return 0.75
+    return 1.0
+
+
+def quantize_occupation(occupation):
+    """gNB occupation -> DDQN input value, Table 10 of Rua-Estevez et al. (OJCOMS 2026).
+
+    0 -> 0, (0, 0.5] -> 0.25, (0.5, 0.75] -> 0.5, (0.75, 1) -> 0.75, >= 1 -> 1.
+    """
+    if occupation <= 0:
+        return 0.0
+    if occupation <= 0.5:
+        return 0.25
+    if occupation <= 0.75:
+        return 0.5
+    if occupation < 1:
+        return 0.75
+    return 1.0
+
+
 class Environment:
 # class Environment for the ddqn based handover simulator agent
 # This class is used to serve as the environment abstraction for the DQN agent to interact with
 
     
 
-    def __init__(self, dataframe, intervals, scenario, nUes, interval_duration, packet_size, simulatedSaturation=False, penalty_dict=None, penalty_time=0.1):
+    def __init__(self, dataframe, intervals, scenario, nUes, interval_duration, packet_size, simulatedSaturation=False, penalty_dict=None, penalty_time=0.1, min_stay=0):
         """
         Initialize the Environment object.
 
@@ -25,6 +61,11 @@ class Environment:
             scenario (dict): The scenario configuration.
             nUes (int): Number of UEs.
             interval_duration (int): Duration of each interval.
+            penalty_dict, penalty_time: handover penalty, as for the other algorithms (see
+                utils.apply_penalty and utils.handover_penalty). It is applied to the recorded
+                traces and to the reward row, so an interruption cost lowers the reward.
+            min_stay (int): minimum number of intervals on a serving gNB before the next handover
+                (see allowed_action). 0 (released code) allows a handover at every interval.
 
         Attributes:
             dataframe (DataFrame): The input dataframe.
@@ -60,6 +101,9 @@ class Environment:
         self.isRecordingTraces = False
         self.penalty_dict = penalty_dict
         self.penalty_time = penalty_time
+        self.min_stay = min_stay
+        self.reward_penalty_timer = [0] * nUes  # handover penalty timer for the reward row
+        self.dwell = [0] * nUes                 # intervals on the current serving gNB
     def calculate_datarate_occupation(self, i):
         aggregated_datarate = 0
         for ue in range(len(self.connections)):
@@ -177,43 +221,29 @@ class Environment:
         Returns:
             pandas.DataFrame: The observation data for the UE, including gNB information.
         """
-        observation_list = self.__get_rsrp(ue_id)
-        # discretize the RSRP values
-        # 0 if RSRP < -60 dBm, 1 if -60 < RSRP < -80, 2 if -80 < RSRP < -100, 3 if -100 < RSRP < -120, 4 if RSRP > -120
-        for i in range(len(observation_list)):
-            if observation_list[i] < -60:
-                observation_list[i] = 0
-            elif observation_list[i] < -80:
-                observation_list[i] = 1
-            elif observation_list[i] < -100:
-                observation_list[i] = 2
-            elif observation_list[i] < -120:
-                observation_list[i] = 3
-            else:
-                observation_list[i] = 4
+        # Input layer (Sec. V-A): g quantized RSRP values (Table 9), the serving gNB,
+        # g quantized occupation values (Table 10).
+        observation_list = [quantize_rsrp(r) for r in self.__get_rsrp(ue_id)]
         observation_list.append(self.connections[ue_id])
-        # add the gNB occupation to the observation
-        # observation_list.extend(self.gnb_occupation)
-        # 0 if the gNB is not occupied, 1 if 0,5< occupation < 1, 2 if 0.5 < occ < 0.75 , 3 if 0.75 < occ < 1 , 4 if occ > 1
-        for i in range(len(self.gnb_occupation)):
-            if self.gnb_occupation[i] == 0:
-                observation_list.append(0)
-            elif self.gnb_occupation[i] < 0.5:
-                observation_list.append(1)
-            elif self.gnb_occupation[i] < 0.75:
-                observation_list.append(2)
-            elif self.gnb_occupation[i] < 1:
-                observation_list.append(3)
-            else:
-                observation_list.append(4)
+        observation_list.extend(quantize_occupation(o) for o in self.gnb_occupation)
 
-        
         observation = np.array(observation_list).astype(np.float32)
         return observation
         
 
         
     
+    def allowed_action(self, ue_id, action):
+        """The action that the environment executes for `action`.
+
+        With min_stay > 0, a UE that has been on its serving gNB for fewer than min_stay
+        intervals keeps that gNB (comparable to the TTT of A3). The first attach is not limited.
+        """
+        serving = self.connections[ue_id]
+        if self.min_stay > 0 and serving != -1 and self.dwell[ue_id] < self.min_stay:
+            return serving
+        return action
+
     def set_action(self, ue_id, action):
         """
         Set the action for a specific UE.
@@ -238,6 +268,10 @@ class Environment:
         Returns:
             None
         """
+        previous = list(self.connections)
+        for i in range(self.nUes):
+            if self.reward_penalty_timer[i] > 0:
+                self.reward_penalty_timer[i] -= self.interval_duration
         # take action for each UE and consolidate the actions if the occupation is less than 1, if not maintain the previous action
         for i in range(len(self.ue_actions)):
             if self.ue_actions[i] != -1:
@@ -247,6 +281,13 @@ class Environment:
                 occupation = self.calculate_datarate_occupation(self.ue_actions[i])
                 if self.consolidate_directly or occupation < 0.99 - oc_contrib:
                     self.connections[i] = self.ue_actions[i]
+        for i in range(self.nUes):
+            if self.connections[i] != previous[i]:
+                self.dwell[i] = 1
+                if previous[i] != -1:  # a handover, not the first attach
+                    self.reward_penalty_timer[i] = self.penalty_time
+            else:
+                self.dwell[i] += 1
         # update the occupation of the gNBs
         for i in range(len(self.gnb_occupation)):
             self.gnb_occupation[i] = self.calculate_datarate_occupation(i)
@@ -275,7 +316,9 @@ class Environment:
         self.ue_actions = [-1] * self.nUes
         self.connections = [-1] * self.nUes
         self.gnb_occupation = [0] * len(self.scenario["gnbs"])
-    
+        self.reward_penalty_timer = [0] * self.nUes
+        self.dwell = [0] * self.nUes
+
     def is_done(self):
         """
         Check if the simulation is done.
@@ -310,6 +353,10 @@ class Environment:
         if not self.consolidate_directly and occupation >= 1:
             return -1
         else:
+            if self.reward_penalty_timer[ue_id] > 0:
+                # A handover penalty that changes throughput (interruption) lowers the reward.
+                # The released latency penalty does not change the reward.
+                df = apply_penalty(df.copy(), self.penalty_dict, self.reward_penalty_timer[ue_id], self.interval_duration)
             throughput = df["Throughput"]
             reward = throughput / 3.85e8
             if occupation > 1:
@@ -360,42 +407,29 @@ class Environment:
                 # Rename the columns to the format of the traces
                 # lostPacketsDiff  to LostPackets
                 trace = trace.rename({"LostPacketsDiff": "LostPackets"})
-                # add the  RX packets and RX bytes,TX packets and TX bytes Acc based on previous values + diff
                 previous_trace = self.traces[ue][-1] if len(self.traces[ue]) > 0 else None
+                previous_handover = previous_trace["Handovers"] if previous_trace is not None else 0
+                is_handover = previous_actions is not None and previous_actions[ue] != a[ue]
+                if is_handover:
+                    self.handover_timer[ue] = self.penalty_time
+                if self.handover_timer[ue] > 0:
+                    # The configured penalty (released code: +0.020 s hard-coded, whatever penalty_dict
+                    # held). Applied before the *Acc sums, so they include an interruption.
+                    trace = apply_penalty(trace, self.penalty_dict, self.handover_timer[ue], self.interval_duration)
+                    self.handover_timer[ue] -= self.interval_duration
+                # add the  RX packets and RX bytes,TX packets and TX bytes Acc based on previous values + diff
                 if previous_trace is not None:
                     trace["RxPacketsAcc"] = previous_trace["RxPacketsAcc"] + trace["RxPacketsDiff"]
                     trace["RxBytesAcc"] = previous_trace["RxBytesAcc"] + trace["RxBytesDiff"]
                     trace["TxPacketsAcc"] = previous_trace["TxPacketsAcc"] + trace["TxPacketsDiff"]
                     trace["TxBytesAcc"] = previous_trace["TxBytesAcc"] + trace["TxBytesDiff"]
-                    previous_handover = previous_trace["Handovers"]
                 else:
                     trace["RxPacketsAcc"] = trace["RxPacketsDiff"]
                     trace["RxBytesAcc"] = trace["RxBytesDiff"]
                     trace["TxPacketsAcc"] = trace["TxPacketsDiff"]
                     trace["TxBytesAcc"] = trace["TxBytesDiff"]
-                    previous_handover = 0
-                if previous_actions is not None:
-                    previous_action = previous_actions[ue]
-                    if previous_action != a[ue]:
-                        trace["Handovers"] = previous_handover + 1
-                        self.handover_timer[ue] = self.penalty_time
-                    else:
-                        trace["Handovers"] = previous_handover
-                else:
-                    trace["Handovers"] = previous_handover
-                if self.handover_timer[ue] > 0:
-                    penalty_dict = {}
-                    penalty_dict["Latency"] = 0.020
-                    
-                    if self.handover_timer[ue] >= self.interval_duration:
-                        # apply the penalty
-                        for key in self.penalty_dict:
-                            trace[key] += penalty_dict[key]
-                    else:
-                        for key in self.penalty_dict:
-                            trace[key] += penalty_dict[key] * (self.handover_timer[ue] / self.interval_duration)
-                    self.handover_timer[ue] -= self.interval_duration
-
+                # Assigned after the *Acc columns, as in the released code (same CSV column order).
+                trace["Handovers"] = previous_handover + 1 if is_handover else previous_handover
 
                 self.traces[ue].append(trace)
                 

@@ -32,6 +32,7 @@ class RecordingAgent(FakeAgent):
     def __init__(self, n_actions, agent_id, log, record, epsilon=0.9):
         super().__init__(n_actions, agent_id, log)
         self.epsilon, self.initial_epsilon, self.replay_counter = epsilon, epsilon, 0
+        self.episode_counter = 0
         self.policy_net, self.target_net = RecordingNet(record), RecordingNet(record)
 
 
@@ -129,7 +130,7 @@ def test_agent_state_roundtrip(tmp_path):
     record, rng = {}, np.random.default_rng(0)
     agents = [RecordingAgent(8, k, [], record) for k in range(2)]
     for agent in agents:
-        agent.epsilon, agent.replay_counter = 0.3, 7
+        agent.epsilon, agent.replay_counter, agent.episode_counter = 0.3, 7, 23
         for j in range(5):
             agent.memory.append((rng.random(5).astype(np.float32), j % 8, float(rng.uniform(-1, 1)),
                                  rng.random(5).astype(np.float32), j == 4))
@@ -137,7 +138,7 @@ def test_agent_state_roundtrip(tmp_path):
     fresh = [RecordingAgent(8, k, [], record, epsilon=0.01) for k in range(2)]
     sgd.load_agents(fresh, str(tmp_path))
     for a, b in zip(agents, fresh):
-        assert (b.epsilon, b.replay_counter) == (0.3, 7)
+        assert (b.epsilon, b.replay_counter, b.episode_counter) == (0.3, 7, 23)
         assert len(b.memory) == len(a.memory)
         for (s, act, r, s2, d), (s_b, act_b, r_b, s2_b, d_b) in zip(a.memory, b.memory):
             assert np.array_equal(s, s_b) and s_b.dtype == np.float32 and np.array_equal(s2, s2_b)
@@ -158,3 +159,15 @@ def test_load_without_state_file_keeps_released_defaults(tmp_path, capsys):
     sgd.load_agents([fresh], str(model))
     assert fresh.epsilon == 0.01 and fresh.memory == [] and fresh.replay_counter == 0
     assert "no agent_state" in capsys.readouterr().out
+
+
+def test_load_state_file_without_episode_counter_keeps_zero(tmp_path):
+    # agent_state files written before the per-episode schedule have no episode_counter.
+    record = {}
+    sgd.save_agents([RecordingAgent(8, 0, [], record)], str(tmp_path))
+    path = tmp_path / "agent_state_0.npz"
+    old = {k: v for k, v in np.load(path).items() if k != "episode_counter"}
+    np.savez(path, **old)
+    fresh = RecordingAgent(8, 0, [], record, epsilon=0.01)
+    sgd.load_agents([fresh], str(tmp_path))
+    assert fresh.episode_counter == 0 and fresh.epsilon == 0.9

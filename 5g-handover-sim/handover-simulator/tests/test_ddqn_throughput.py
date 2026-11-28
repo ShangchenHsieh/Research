@@ -37,7 +37,8 @@ def test_train_agents_reports_mean_throughput_per_episode(scenario):
 
     env.step = recording_step
     _, thr, _ = sgd.train_agents(env, agents, intervals, 3, 3)
-    expected = np.asarray(per_step).reshape(3, len(intervals)).mean(axis=1)
+    # len(intervals) - 1 steps per episode: the released extra step after reset is gone.
+    expected = np.asarray(per_step).reshape(3, len(intervals) - 1).mean(axis=1)
     np.testing.assert_allclose(thr, expected)
     assert np.all(np.asarray(thr) > 0)
 

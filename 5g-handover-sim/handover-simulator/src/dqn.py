@@ -22,11 +22,13 @@ class DQNAgent:
         self.epsilon = epsilon 
         self.epsilon_min = 0.01
         self.epsilon_decay = 0.995 
-        self.sync_rate = 10
-        self.learning_rate = 0.01
+        self.sync_rate = 10          # episodes between target-network syncs (Table 6)
+        self.learning_rate = 0.01    # Adam learning rate (Table 6)
         self.replay_counter = 0
+        self.episode_counter = 0
         self.policy_net = self.create_model()
         self.target_net = self.create_model()
+        self.update_target_weights()  # the target network starts as a copy of the policy network
         self.traces = []
         self.isRecordingTraces = False
         self.max_size_traces = 1000
@@ -38,7 +40,8 @@ class DQNAgent:
         model.add(Dense(32, activation='relu'))
         model.add(Dense(self.nGnbs, activation='linear'))
         loss = Huber(delta=1.0)
-        model.compile(loss=loss, optimizer=Adam())
+        # Released code: Adam() with the Keras default rate 1e-3; Table 6 gives 0.01.
+        model.compile(loss=loss, optimizer=Adam(learning_rate=self.learning_rate))
         return model
     
     # Store the experience in the memory
@@ -81,38 +84,19 @@ class DQNAgent:
         print("epsilon: ", self.epsilon)
         states, q_values = self._replay_targets(minibatch)
         self.policy_net.fit(states, q_values, batch_size=batch_size, epochs=1, verbose=0)
-
-        # Decay epsilon
-        if self.epsilon > self.epsilon_min:
-            self.epsilon *= self.epsilon_decay
-
-        # Update target network weights if required
-        if self.replay_counter % self.sync_rate == 0:
-            self.update_target_weights()
-        
         self.replay_counter += 1
-                
-                
-            
-    def get_target_q_value(self,  next_state, reward):
-    
-        q_value = np.amax(self.target_net.predict(next_state,verbose=0))
-        
-        q_max = reward + self.gamma * q_value
-        return q_max
+
+    # End of one episode (Table 6, Sec. V-A): epsilon decays "at each episode" and the target
+    # network is synchronised every `sync_rate` episodes. The released code did both once per
+    # replay() call instead.
+    def end_episode(self):
+        self.episode_counter += 1
+        if self.epsilon > self.epsilon_min:
+            self.epsilon = max(self.epsilon * self.epsilon_decay, self.epsilon_min)
+        if self.episode_counter % self.sync_rate == 0:
+            self.update_target_weights()
 
 
     # Update Weights
     def update_target_weights(self):
         self.target_net.set_weights(self.policy_net.get_weights())
-    
-
-    # Load the model
-    def load(self, name):
-        self.policy_net.load_weights(name)
-        
-        
-    # Save the model
-    def save(self, name):
-        self.model.save_weights(name)
-    

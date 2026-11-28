@@ -139,3 +139,51 @@ def test_load_dataframes(tmp_path):
 def test_load_dataframes_missing_file_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         utils.load_dataframes(str(tmp_path), nUEs=1, nGnb=1)
+
+
+# ---- Handover interruption cost (issues 4-6, 2026-11-28) ----
+
+def trace_row():
+    return pd.Series({"Throughput": 100e6, "RxBytesDiff": 1.25e6, "RxPacketsDiff": 1250.0,
+                      "TxBytesDiff": 1.3e6, "TxPacketsDiff": 1300.0, "LatencySum": 0.010,
+                      "UE Position": "0:0:1.5"})
+
+
+def test_interruption_removes_the_gap_share_of_the_row_data():
+    # T_int = 20 ms in a 100 ms row: 20 % of the row's data is not received.
+    row = utils.apply_penalty(trace_row(), {"Interruption": 1.0}, time=0.02, interval=0.1)
+    assert row["Throughput"] == pytest.approx(80e6)
+    assert row["RxBytesDiff"] == pytest.approx(1.0e6)
+    assert row["RxPacketsDiff"] == pytest.approx(1000.0)
+    assert row["TxBytesDiff"] == pytest.approx(1.3e6)  # the server still sends
+    assert row["TxPacketsDiff"] == pytest.approx(1300.0)
+
+
+def test_interruption_adds_the_wait_of_the_buffered_packets_to_the_row_mean_latency():
+    # 20 % of the packets arrive in the 20 ms gap and wait 10 ms on average: +2 ms on the row mean.
+    row = utils.apply_penalty(trace_row(), {"Interruption": 1.0}, time=0.02, interval=0.1)
+    assert row["LatencySum"] == pytest.approx(0.010 + 0.2 * 0.010)
+
+
+def test_interruption_longer_than_the_row_removes_all_row_data():
+    row = utils.apply_penalty(trace_row(), {"Interruption": 1.0}, time=0.15, interval=0.1)
+    assert row["Throughput"] == 0 and row["RxBytesDiff"] == 0 and row["RxPacketsDiff"] == 0
+
+
+def test_interruption_needs_a_throughput_column():
+    with pytest.raises(KeyError):
+        utils.apply_penalty(pd.Series({"LatencySum": 0.01}), {"Interruption": 1.0}, time=0.02, interval=0.1)
+
+
+@pytest.mark.parametrize("cost, t_int, ho_interval, expected", [
+    ("latency", 0.020, 0.1, ({"Latency": 0.020}, 0.1)),        # released model (main.py)
+    ("interruption", 0.020, 0.1, ({"Interruption": 1.0}, 0.020)),
+    ("interruption", 0.0, 0.1, ({"Interruption": 1.0}, 0.0)),  # no cost
+])
+def test_handover_penalty_builds_dict_and_timer(cost, t_int, ho_interval, expected):
+    assert utils.handover_penalty(cost, t_int, ho_interval) == expected
+
+
+def test_handover_penalty_rejects_unknown_model():
+    with pytest.raises(ValueError):
+        utils.handover_penalty("free", 0.02, 0.1)

@@ -22,6 +22,9 @@ def weighted_avg(df, value_column, weight_column):
 
 os.environ["KERAS_BACKEND"] = "jax"
 ALGORITHM = "DDQN"
+# Table 6 (Rua-Estevez et al., OJCOMS 2026): 100 measurement intervals per episode. Used to mark
+# episode ends (epsilon decay, target sync) during the online evaluation, which is one long pass.
+EVAL_EPISODE_INTERVALS = 100
 
 
 def thin_dataframes(simDataframes, stride):
@@ -45,9 +48,14 @@ def step_throughput(env, nUEs):
 def train_agents(env, agents, intervals, episodes, nUEs):
     """Offline training loop of the released code. One episode = one pass over `intervals`.
 
-    Agent calls and rewards are unchanged from the released code. Throughput fix: the released
-    loop averaged an `episode_traces` list that was never filled, so every episode's throughput
-    was NaN; it now averages step_throughput() over the episode's steps.
+    Changes from the released loop:
+    - Throughput: the released loop averaged an `episode_traces` list that was never filled, so
+      every episode's throughput was NaN; it now averages step_throughput() over the episode.
+    - Terminal transition: the released loop stored every transition with done=False, broke out
+      of the UE loop at the end (so only UE 0 stored the last transition), and then ran one more
+      step on the reset environment. Now every UE stores the last transition with done=True and
+      the episode ends there.
+    - Each agent's end_episode() (epsilon decay, target sync; Table 6) runs once per episode.
 
     Returns the per-episode mean reward, the per-episode mean aggregate throughput (bit/s) and
     the last episode's per-UE reward lists.
@@ -69,8 +77,9 @@ def train_agents(env, agents, intervals, episodes, nUEs):
                 # Get the current interval and observation for the current UE
                 observation = env.get_observation(ue_id)
 
-                # Select an action using the DQN agent and set the action in the environment
-                action = agents[ue_id].act(observation)
+                # Select an action using the DQN agent and set the action in the environment.
+                # The stored action is the executed one (min_stay may hold the serving gNB).
+                action = env.allowed_action(ue_id, agents[ue_id].act(observation))
                 env.set_action(ue_id, action)
 
                 # Append to the lists
@@ -79,7 +88,7 @@ def train_agents(env, agents, intervals, episodes, nUEs):
             # Step the environment once, outside of the UEs loop
             env.step()
             step_thr.append(step_throughput(env, nUEs))
-
+            done = env.is_done()
 
             for ue_id in range(nUEs):
                 # Get the next observation for the current UE and the reward
@@ -91,19 +100,17 @@ def train_agents(env, agents, intervals, episodes, nUEs):
                 episode_rewards[ue_id].append(reward)
 
                 # Remember the state, action, reward, next state, and done
-                agents[ue_id].remember(observations[ue_id], actions[ue_id], reward, next_observations[ue_id], False)
+                agents[ue_id].remember(observations[ue_id], actions[ue_id], reward, next_observations[ue_id], done)
 
-                # Each 32 samples replay the memory
+                # Replay every 100 intervals (batch size 100, Table 6)
                 if i % 100 == 0 and len(agents[ue_id].memory) > 100:
                     agents[ue_id].replay(100)
 
-                # Check if the episode is done
-                done = env.is_done()
-
-                # Reset the environment if done
-                if done:
-                    env.reset()
-                    break
+            if done:
+                env.reset()
+                break
+        for agent in agents:
+            agent.end_episode()
         episode_mean_reward = np.mean([np.mean(rewards) for rewards in episode_rewards])
         print(f"Episode {e} - Interval {i} - Mean Reward: {episode_mean_reward}")
         rewards.append(episode_mean_reward)
@@ -116,7 +123,7 @@ def evaluate_agents(env, agents, nUEs, episode_rewards, online=True):
     """Evaluation pass of the released code over the whole trace of `env`.
 
     online=True (released code, paper's online stage): the agents keep storing experience and
-    training while they run. online=False (frozen policy): greedy actions (epsilon 0), no
+    training while they run; each agent's end_episode() runs every EVAL_EPISODE_INTERVALS. online=False (frozen policy): greedy actions (epsilon 0), no
     remember(), no replay(). Rewards are appended to `episode_rewards`, as in the released code.
     Returns the recorded per-UE traces.
     """
@@ -134,8 +141,9 @@ def evaluate_agents(env, agents, nUEs, episode_rewards, online=True):
             # Get the current interval and observation for the current UE
             observation = env.get_observation(ue_id)
 
-            # Select an action using the DQN agent and set the action in the environment
-            action = agents[ue_id].act(observation)
+            # Select an action using the DQN agent and set the action in the environment.
+            # The stored action is the executed one (min_stay may hold the serving gNB).
+            action = env.allowed_action(ue_id, agents[ue_id].act(observation))
             env.set_action(ue_id, action)
 
             # Append to the lists
@@ -165,6 +173,9 @@ def evaluate_agents(env, agents, nUEs, episode_rewards, online=True):
                 if i % 100 == 0 and len(agents[ue_id].memory) > 100:
                     agents[ue_id].replay(100)
 
+                if (i + 1) % EVAL_EPISODE_INTERVALS == 0:
+                    agents[ue_id].end_episode()
+
         done = env.is_done()
 
         # Reset the environment if done
@@ -183,7 +194,7 @@ def _state_path(folder, ue_id):
 def save_agents(agents, folder):
     """Save each agent (agent k -> UE k): policy and target weights with the released file names
     (the policy file includes the Adam optimizer state), plus agent_state_<k>.npz with epsilon,
-    the replay counter and the replay memory, so a reloaded agent continues where it stopped."""
+    the replay and episode counters and the replay memory, so a reloaded agent continues where it stopped."""
     os.makedirs(folder, exist_ok=True)
     for ue_id, agent in enumerate(agents):
         agent.policy_net.save_weights(os.path.join(folder, f"agent_model_{ue_id}.weights.h5"))
@@ -192,6 +203,7 @@ def save_agents(agents, folder):
         np.savez(_state_path(folder, ue_id),
                  epsilon=np.float64(agent.epsilon),
                  replay_counter=np.int64(getattr(agent, "replay_counter", 0)),
+                 episode_counter=np.int64(getattr(agent, "episode_counter", 0)),
                  states=np.array([m[0] for m in memory]),
                  actions=np.array([m[1] for m in memory], dtype=np.int64),
                  rewards=np.array([m[2] for m in memory], dtype=np.float64),
@@ -226,6 +238,8 @@ def load_agents(agents, folder):
         s = np.load(state_path)
         agent.epsilon = float(s["epsilon"])
         agent.replay_counter = int(s["replay_counter"])
+        if "episode_counter" in s.files:  # absent in files saved before the per-episode schedule
+            agent.episode_counter = int(s["episode_counter"])
         agent.memory = [[st, int(a), float(r), nst, bool(d)] for st, a, r, nst, d in
                         zip(s["states"], s["actions"], s["rewards"], s["next_states"], s["dones"])]
     if no_state:
@@ -234,7 +248,8 @@ def load_agents(agents, folder):
 
 
 def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnbs=int, interval=float ,simDataframes=None ,intervals=None ,scenario=None, packetSize=int, penalty_dict=None, penalty_time=0.1,
-                              *, episodes=900, train_stride=1, online_eval=True, load_dir=None):
+                              *, episodes=900, train_stride=1, online_eval=True, load_dir=None,
+                              min_stay=0, train_dataframes=None):
     """Train the multi-agent DDQN, then evaluate it on the full trace.
 
     Keyword-only schedule parameters (defaults = released code):
@@ -245,6 +260,10 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
             False evaluates a frozen, greedy policy.
         load_dir: None trains (released code). A folder with saved agents (agent_model_<ue>.weights.h5,
             agent_target_model_<ue>.weights.h5) skips training and evaluates the loaded agents.
+        min_stay: minimum number of intervals on a gNB before the next handover (Environment).
+            0 = released code (a handover is possible at every interval).
+        train_dataframes: traces of another mobility realization (same UEs and gNBs) to train on.
+            None = released code (training uses `simDataframes`, the evaluation trace).
 
     Saved weights: train_results/ after training; train_results/after_eval/ after online evaluation.
     """
@@ -261,15 +280,24 @@ def simulate_gti_dqn_handover(nUEs=False,debug=False,traces_sim_folder=str, nGnb
     
     
     # Create the environment
-    env = Environment(simDataframes, intervals, scenario, nUEs, interval, packetSize, penalty_dict=penalty_dict, penalty_time=penalty_time)
-    # Training environment: the full trace (released code) or the thinned trace (paper).
-    if train_stride > 1:
-        train_intervals = intervals[::train_stride]
-        train_env = Environment(thin_dataframes(simDataframes, train_stride), train_intervals, scenario, nUEs, interval, packetSize, penalty_dict=penalty_dict, penalty_time=penalty_time)
+    env_kw = dict(penalty_dict=penalty_dict, penalty_time=penalty_time, min_stay=min_stay)
+    env = Environment(simDataframes, intervals, scenario, nUEs, interval, packetSize, **env_kw)
+    # Training environment: the evaluation trace (released code) or a held-out trace, in full
+    # (released code) or thinned (paper).
+    if train_dataframes is None:
+        train_source, source_intervals = simDataframes, intervals
+    else:
+        train_source = train_dataframes
+        source_intervals = train_dataframes[0][0]["Time"].unique()
+    if train_stride > 1 or train_dataframes is not None:
+        train_intervals = source_intervals[::train_stride]
+        train_env = Environment(thin_dataframes(train_source, train_stride), train_intervals, scenario, nUEs, interval, packetSize, **env_kw)
     else:
         train_env, train_intervals = env, intervals
-    print(f"DDQN schedule: {episodes} episodes x {len(train_intervals)} intervals (stride {train_stride}); "
-          f"evaluation on {len(intervals)} intervals, online learning {'on' if online_eval else 'off'}")
+    print(f"DDQN schedule: {episodes} episodes x {len(train_intervals)} intervals (stride {train_stride}, "
+          f"{'held-out' if train_dataframes is not None else 'evaluation'} trace); "
+          f"evaluation on {len(intervals)} intervals, online learning {'on' if online_eval else 'off'}, "
+          f"min stay {min_stay} intervals")
 
     # Initialize lists for interval actions and average rewards    
     episode_rewards = [[] for _ in range(nUEs)]

@@ -41,28 +41,66 @@ def get_datarate(bandwidth=float):
 # load_dataframes() keep the raw ns-3 column names, where latency is "LatencySum".
 PENALTY_KEY_ALIASES = {"Latency": "LatencySum"}
 
+# penalty_dict key of the interruption cost (value: share of the gap's data that is lost, 1.0 = all).
+INTERRUPTION_KEY = "Interruption"
+INTERRUPTED_COLUMNS = ("Throughput", "RxBytesDiff", "RxPacketsDiff")
+HANDOVER_COST_MODELS = ("latency", "interruption")
+
+
+def _column(row, key):
+    alias = PENALTY_KEY_ALIASES.get(key)
+    if key not in row and alias is not None and alias in row:
+        return alias
+    if key not in row:
+        raise KeyError(f"penalty key {key!r} matches no column of the connected gNB row")
+    return key
+
+
+def handover_penalty(cost, interruption_time, ho_interval):
+    """(penalty_dict, penalty_time) for a handover cost model.
+
+    "latency" (released code, main.py): +20 ms on the row mean latency for HOInterval seconds;
+        throughput and loss do not change.
+    "interruption": the UE receives no data for `interruption_time` seconds after the handover.
+        The penalty timer is the interruption time; see apply_penalty() for the effect on a row.
+    """
+    if cost == "latency":
+        return {"Latency": 0.020}, ho_interval
+    if cost == "interruption":
+        return {INTERRUPTION_KEY: 1.0}, interruption_time
+    raise ValueError(f"unknown handover cost model {cost!r}; use one of {HANDOVER_COST_MODELS}")
+
 
 def apply_penalty(connected_gnb, penalty_dict, time, interval):
     """Add the handover penalty to the connected gNB row, in place.
 
-    Callers (A3, CHO, SBGH) pass a trace row that has "LatencySum", so the key
-    "Latency" is mapped to that column. A key that matches no column raises KeyError,
-    so that a penalty is never skipped without notice.
+    `time` is the remaining penalty time; the row covers `interval` seconds, so the penalty covers
+    the share c = min(time, interval) / interval of the row.
+
+    Additive keys (released model, e.g. {"Latency": 0.020}): column += value * c. Callers (A3,
+    CHO, SBGH) pass a trace row that has "LatencySum", so the key "Latency" is mapped to it.
+
+    "Interruption" (value d, 1.0 = no data during the gap): a share f = d * c of the row's data
+    is not received, so Throughput, RxBytesDiff and RxPacketsDiff are scaled by (1 - f); the
+    sent data (Tx*) does not change. The received packets that arrived during the gap were
+    buffered and waited c * interval / 2 on average, so the row mean latency increases by
+    f * c * interval / 2 (2 ms for a 20 ms gap in a 100 ms row), not by the gap length.
+
+    A key that matches no column raises KeyError, so that a penalty is never skipped without notice.
     """
     if connected_gnb is not None and penalty_dict is not None:
+        coverage = 1.0 if time > interval else time / interval
         for key in penalty_dict:
-            column = key
-            alias = PENALTY_KEY_ALIASES.get(key)
-            if column not in connected_gnb and alias is not None and alias in connected_gnb:
-                column = alias
-            if column not in connected_gnb:
-                raise KeyError(f"penalty key {key!r} matches no column of the connected gNB row")
-            if time > interval:
-                penalty_value = penalty_dict[key]
+            if key == INTERRUPTION_KEY:
+                lost = penalty_dict[key] * coverage
+                for column in INTERRUPTED_COLUMNS:
+                    if column in connected_gnb:
+                        connected_gnb.loc[column] *= (1 - lost)
+                    elif column == "Throughput":
+                        raise KeyError("the interruption penalty needs a Throughput column")
+                connected_gnb.loc[_column(connected_gnb, "Latency")] += lost * coverage * interval / 2
             else:
-                penalty_value = penalty_dict[key] * (time / interval)
-
-            connected_gnb.loc[column] += penalty_value
+                connected_gnb.loc[_column(connected_gnb, key)] += penalty_dict[key] * coverage
 
     return connected_gnb
 

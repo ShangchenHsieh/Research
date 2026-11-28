@@ -23,7 +23,8 @@ RTOL, ATOL = 1e-5, 1e-6
 
 def make_observations(rng: np.random.Generator, n: int) -> np.ndarray:
     """Float32 arrays with integer values, as Environment.get_observation returns:
-    8 quantized RSRP levels, the serving gNB (-1..7), 8 occupation levels (0..4)."""
+    8 quantized RSRP levels, the serving gNB (-1..7), 8 occupation levels.
+    (Integer levels as in the released code; the network computation does not depend on the scale.)"""
     rsrp = rng.choice([0, 4], size=(n, N_GNBS))
     serving = rng.integers(-1, N_GNBS, size=(n, 1))
     occupation = rng.integers(0, 5, size=(n, N_GNBS))
@@ -41,7 +42,8 @@ def released_replay_targets(agent: DQNAgent, minibatch: list) -> tuple[np.ndarra
         state = np.reshape(state, (1, -1))
         next_state = np.reshape(next_state, (1, -1))
         policy_q_values = agent.policy_net.predict(state, verbose=0)
-        target_q_value = agent.get_target_q_value(next_state, reward)
+        # Released DQNAgent.get_target_q_value (removed as unused): max_a' Q(s', a'; target).
+        target_q_value = reward + agent.gamma * np.amax(agent.target_net.predict(next_state, verbose=0))
         if done:
             policy_q_values[0][action] = reward
         else:
@@ -94,7 +96,7 @@ def test_replay_draws_same_minibatch_and_side_effects(agent: DQNAgent, monkeypat
     assert kw == {"batch_size": 100, "epochs": 1, "verbose": 0}
     assert np.array_equal(x, ref_states)
     np.testing.assert_allclose(y, ref_q, rtol=RTOL, atol=ATOL)
-    assert agent.epsilon == pytest.approx(eps_before * agent.epsilon_decay)
+    # Epsilon decay and target sync moved to end_episode() (Table 6: per episode);
+    # see test_dqn_paper_schedule_tf.py.
+    assert agent.epsilon == eps_before
     assert agent.replay_counter == 1
-    for w_target, w_policy in zip(agent.target_net.get_weights(), agent.policy_net.get_weights()):
-        assert np.array_equal(w_target, w_policy)  # synced because replay_counter was 0
