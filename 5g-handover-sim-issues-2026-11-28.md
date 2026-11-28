@@ -13,21 +13,25 @@ Code state: `main` at `3b9d305`. This includes the merge `9d01d26` (baseline fix
 DDQN runtime, schedule, and save/load line). This note replaces `ddqn-issues-2026-11-04.md`.
 Issues 1–3 keep their old numbers. Old issue 4 (minor) is now issue 8.
 
+**Update 2026-11-28 (later):** branch `fix/sim-issues-2026-11-28` fixes or adds options for issues 1, 3–8.
+Issue 2 is kept as released (decision: same architecture as the paper). Details, tests and smoke tests:
+`experiments/2026-11-28/README.md`. The "Status" column below gives the state after that branch.
+
 Tags: **[paper]** stated in the paper, **[code]** checked in the repo, **[data]** checked on
 the dataset or outputs, **[ours]** our inference.
 
 ## Summary
 
-| # | Issue | Affects | Severity | Status on `main` | Source |
+| # | Issue | Affects | Severity | Status (after `fix/sim-issues-2026-11-28`) | Source |
 |---|---|---|---|---|---|
-| 1 | The RSRP quantization is broken. Each RSRP feature has 2 values, not 5. | DDQN | High | Open | [code], [data] |
-| 2 | The code is DQN with a target network, not Double DQN. | DDQN | Medium | Open | [code], [paper] |
-| 3 | Training uses a subsample of the test trace. Learning continues during the test by default. | DDQN | High (methodology) | Partly addressed. A frozen test is available. A held-out trace is not. | [paper], [code] |
-| 4 | The handover penalty changes only latency. Throughput and packet loss do not change. | All | High | Open | [code] |
-| 5 | The penalty adds +20 ms to a per-row mean latency. This is probably too high for the latency metric. | All | Low–Medium | Open | [code], [ours] |
-| 6 | No decision input includes the handover cost. Handover is free for every policy. | All | High | Open | [code] |
-| 7 | The DDQN can hand over at every 0.1 s step. In the test traces, 69–82% of its handovers are ping-pong. | DDQN | High | Open | [code], [data] |
-| 8 | Minor items: ε decay unit, `done` always `False`, a comment that does not match the code, unused code. | DDQN | Low | Partly fixed | [code], [paper] |
+| 1 | The RSRP quantization is broken. Each RSRP feature has 2 values, not 5. | DDQN | High | **Fixed** (Table 9 bins, also Table 10 for occupation) | [code], [data] |
+| 2 | The code is DQN with a target network, not Double DQN. | DDQN | Medium | Kept as released (decision) | [code], [paper] |
+| 3 | Training uses a subsample of the test trace. Learning continues during the test by default. | DDQN | High (methodology) | Code ready (`--train-trace`, frozen test). Held-out data still missing (needs ns-3 runs). | [paper], [code] |
+| 4 | The handover penalty changes only latency. Throughput and packet loss do not change. | All | High | Option `--hoCost interruption` (default: released) | [code] |
+| 5 | The penalty adds +20 ms to a per-row mean latency. This is probably too high for the latency metric. | All | Low–Medium | Option: buffered-packet latency with `--hoCost interruption` | [code], [ours] |
+| 6 | No decision input includes the handover cost. Handover is free for every policy. | All | High | DDQN reward uses the penalized row (effective with `interruption`) | [code] |
+| 7 | The DDQN can hand over at every 0.1 s step. In the test traces, 69–82% of its handovers are ping-pong. | DDQN | High | Option `min_stay`; handover metrics for all algorithms. Rerun needed. | [code], [data] |
+| 8 | Minor items: ε decay unit, `done` always `False`, a comment that does not match the code, unused code. | DDQN | Low | **Fixed** (ε and sync per episode, lr 0.01, terminal transition, dead code) | [code], [paper] |
 
 Groups:
 - **DDQN learning:** issues 1, 2, 3.
@@ -67,7 +71,12 @@ else:
 - So each of the 8 RSRP inputs is in practice one binary threshold at −60 dBm. The agent cannot
   tell −65 dBm from −110 dBm.
 
-**Intended mapping: not known.**
+**Intended mapping (resolved 2026-11-28):** Table 9 [paper, p. 14]: > −60 → 0, (−80, −60] → 0.25,
+(−100, −80] → 0.5, (−120, −100] → 0.75, ≤ −120 → 1 (the table prints "≥ −120" in the last row, a typo).
+Table 10: 0 → 0, (0, 0.5] → 0.25, (0.5, 0.75] → 0.5, (0.75, 1) → 0.75, ≥ 1 → 1. Implemented in
+`quantize_rsrp` / `quantize_occupation`. The notes below are the state before the fix.
+
+**Intended mapping (before 2026-11-28): not known.**
 - The code comment (line 182) is not consistent with itself. For example, "1 if −60 < RSRP < −80"
   describes an empty range.
 - The paper gives the mapping in Table 9 [paper, §V-A, p. 13]. Table 9 is vector graphics.
@@ -374,9 +383,9 @@ Tier 3:
 
 ## Open
 
-- Read Tables 6, 8, 9, and 10 in the paper PDF. They are vector graphics, so no text can be
-  extracted. Poppler is not installed, so the pages cannot be rendered. Fix: `brew install
-  poppler`, or read the tables by eye.
+- ~~Read Tables 6, 8, 9, and 10~~: done 2026-11-28 (pages rendered with PyMuPDF). Table 6 lists the
+  DDQN values used in `experiments/2026-11-28` (lr 0.01, ε decay per episode, sync 10 episodes).
+  Table 6 gives no source for the 20 ms latency penalty value (it is not listed there).
 - Check the ITU-R M.2134, ITU-R M.2410, TR 38.913, and TS 38.133 numbers in issue 4 against the
   documents before citing them.
 - Find which cell pairs cause the DDQN ping-pong (issue 7).
