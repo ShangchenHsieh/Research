@@ -163,6 +163,14 @@ that URL and that repository returned HTTP 404.
   with in-test learning.
 - The frozen option fixes the second point only. A test on a different mobility realization is
   still not possible.
+- **The time step changes between training and test [ours].** With `train_stride` 100, one
+  training step covers 100 trace intervals (10 s). One test step is 0.1 s. With γ = 0.9, the
+  effective horizon 1/(1−γ) = 10 decisions is about 100 s in training but about 1 s in the test.
+  The training environment still uses `interval_duration` = 0.1 s (`simulator_gti_dqn.py:268`), so
+  it applies the penalty to one row, which now stands for 10 s of trace [code]. The test therefore runs
+  the policy at a decision rate it was not trained for. This is relevant to issue 7.
+- Per-UE agents rule out a held-out-UE split unless the agents share parameters. So held-out ns-3
+  mobility seeds are the right split [ours].
 
 **Proposed evaluation [ours]:**
 
