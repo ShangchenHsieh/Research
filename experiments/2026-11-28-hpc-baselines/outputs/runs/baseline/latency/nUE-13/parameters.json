@@ -1,0 +1,18 @@
+{
+    "debug": false,
+    "simTime": 1000.0,
+    "max_packets": 0,
+    "seed": 1234,
+    "nUEs": 13,
+    "interval": 0.1,
+    "errorModel": "ns3::NrEesmCcT1",
+    "tolerance": 1,
+    "Hys": 5,
+    "NrMeasureInt": 0.1,
+    "A3Offset": 3,
+    "packetSize": 1000,
+    "bitRate": 380000000.0,
+    "timeToTrigger": 0.1,
+    "speed": 10.0,
+    "trayectoryTime": 5.0
+}

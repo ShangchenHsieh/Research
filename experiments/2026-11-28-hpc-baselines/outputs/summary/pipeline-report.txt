@@ -1,0 +1,26 @@
+Corrected-baseline run report, 2026-11-29T08:54:56Z, host node37.cluster
+Code: main f091dc1
+# submitted 2026-11-29T01:57:29Z code f091dc1
+J_TESTS=622152
+J_TRAIN=622153
+J_DTEST=622154
+J_BASE=622155
+J_FIN=622156
+
+Task check (problems first, at most 10 per stage; MISSING = never ran or was killed):
+  train: 40/40 ok
+  ddqntest: 40/40 ok
+  baseline: 40/40 ok
+Logs: /scratch/home/shsieh/Research/experiments/2026-11-28-hpc-baselines/outputs/logs/
+
+[summarize] 240 run rows -> /scratch/home/shsieh/Research/experiments/2026-11-28-hpc-baselines/outputs/summary
+Tarball: /scratch/home/shsieh/hosim-results/hpc-baselines-full-20261129-0115.tar.gz (3.4G)
+
+[select] selection 648.7 MB > limit 600 MB; not publishing
+[select] keep 1453 files, 648.7 MB
+[select] leave out 9900 files (13228.8 MB): weights/time series
+[select] leave out 80 files (99.0 MB): raw trace/step log
+Publish: publish FAILED (exit 1); see the report
+
+Run state: FAILED (1 problems)
+No 'mail' command (or MAIL_USER empty): Slurm END/FAIL mail only

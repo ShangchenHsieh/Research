@@ -1,0 +1,47 @@
+{
+  "args": {
+    "trace": "/scratch/home/shsieh/Research/dataset-5g-hetnet-handover-evaluation/dataset",
+    "out": "/scratch/home/shsieh/Research/experiments/2026-11-28-hpc-baselines/outputs/runs/ddqn/interruption/nUE-10/seed-0/test-frozen",
+    "n_ues": "10",
+    "episodes": "900",
+    "train_stride": "100",
+    "frozen_eval": "True",
+    "seed": "0",
+    "load": "/scratch/home/shsieh/Research/experiments/2026-11-28-hpc-baselines/outputs/runs/ddqn/interruption/nUE-10/seed-0/train/results/DDQN/train_results",
+    "sc": "/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/../scenario/sc.txt",
+    "ho_cost": "interruption",
+    "ho_interruption": "0.02",
+    "min_stay": "0",
+    "train_trace": "None"
+  },
+  "n_ues": 10,
+  "trained": false,
+  "trace_parameters": {
+    "debug": false,
+    "simTime": 1000.0,
+    "max_packets": 0,
+    "seed": 1234,
+    "nUEs": 20,
+    "interval": 0.1,
+    "errorModel": "ns3::NrEesmCcT1",
+    "tolerance": 1,
+    "Hys": 5,
+    "NrMeasureInt": 0.1,
+    "A3Offset": 3,
+    "packetSize": 1000,
+    "bitRate": 380000000.0,
+    "timeToTrigger": 0.1,
+    "speed": 10.0,
+    "trayectoryTime": 5.0
+  },
+  "penalty": {
+    "Interruption": 1.0
+  },
+  "penalty_time": 0.02,
+  "wall_time_s": 1401.8,
+  "versions": {
+    "python": "3.12.16",
+    "tensorflow": "2.16.1",
+    "keras": "3.3.3"
+  }
+}

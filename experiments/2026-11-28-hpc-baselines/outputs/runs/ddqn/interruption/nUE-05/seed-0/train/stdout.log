@@ -1,0 +1,13 @@
+DDQN: 5 UEs, 900 episodes, train stride 100, online evaluation, seed 0; log: /scratch/home/shsieh/Research/experiments/2026-11-28-hpc-baselines/outputs/runs/ddqn/interruption/nUE-05/seed-0/train/train_ddqn.log
+/scratch/home/shsieh/hosim-sw/env/lib/python3.12/site-packages/keras/src/layers/core/dense.py:87: UserWarning: Do not pass an `input_shape`/`input_dim` argument to a layer. When using Sequential models, prefer using an `Input(shape)` object as the first layer in the model instead.
+  super().__init__(activity_regularizer=activity_regularizer, **kwargs)
+WARNING:tensorflow:5 out of the last 5 calls to <function TensorFlowTrainer.make_train_function.<locals>.one_step_on_iterator at 0x14c9a870bb00> triggered tf.function retracing. Tracing is expensive and the excessive number of tracings could be due to (1) creating @tf.function repeatedly in a loop, (2) passing tensors with different shapes, (3) passing Python objects instead of tensors. For (1), please define your @tf.function outside of the loop. For (2), @tf.function has reduce_retracing=True option that can avoid unnecessary retracing. For (3), please refer to https://www.tensorflow.org/guide/function#controlling_retracing and https://www.tensorflow.org/api_docs/python/tf/function for  more details.
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+DDQN finished in 3316.8 s -> /scratch/home/shsieh/Research/experiments/2026-11-28-hpc-baselines/outputs/runs/ddqn/interruption/nUE-05/seed-0/train/results/DDQN; handover metrics: /scratch/home/shsieh/Research/experiments/2026-11-28-hpc-baselines/outputs/runs/ddqn/interruption/nUE-05/seed-0/train/results/handover-metrics.csv

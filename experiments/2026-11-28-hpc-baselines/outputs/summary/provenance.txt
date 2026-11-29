@@ -1,0 +1,8 @@
+date: 2026-11-29T08:55:23Z
+code: f091dc147c92268648969aa77cc048d05c89d627 (main)
+dirty:  M experiments/2026-11-28-hpc-baselines/config.sh
+fix ae78a40: present
+fix d7d5603: present
+python: 3.12.16 tf 2.16.1 keras 3.3.3 pandas 2.2.2 numpy 1.26.4
+trace: /scratch/home/shsieh/Research/dataset-5g-hetnet-handover-evaluation/dataset (160 traces)
+design: N=1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 seeds=0 costs=latency interruption episodes=900 stride=100

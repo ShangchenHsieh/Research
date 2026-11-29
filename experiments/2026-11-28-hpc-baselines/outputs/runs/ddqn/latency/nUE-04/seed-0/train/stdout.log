@@ -1,0 +1,10 @@
+DDQN: 4 UEs, 900 episodes, train stride 100, online evaluation, seed 0; log: /scratch/home/shsieh/Research/experiments/2026-11-28-hpc-baselines/outputs/runs/ddqn/latency/nUE-04/seed-0/train/train_ddqn.log
+/scratch/home/shsieh/hosim-sw/env/lib/python3.12/site-packages/keras/src/layers/core/dense.py:87: UserWarning: Do not pass an `input_shape`/`input_dim` argument to a layer. When using Sequential models, prefer using an `Input(shape)` object as the first layer in the model instead.
+  super().__init__(activity_regularizer=activity_regularizer, **kwargs)
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/simulator_common.py:35: RuntimeWarning: invalid value encountered in scalar divide
+  latency_sum = latency_sum / throughput_sum
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: invalid value encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+DDQN finished in 2699.7 s -> /scratch/home/shsieh/Research/experiments/2026-11-28-hpc-baselines/outputs/runs/ddqn/latency/nUE-04/seed-0/train/results/DDQN; handover metrics: /scratch/home/shsieh/Research/experiments/2026-11-28-hpc-baselines/outputs/runs/ddqn/latency/nUE-04/seed-0/train/results/handover-metrics.csv
