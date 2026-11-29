@@ -45,10 +45,10 @@ No Docker, container or ns-3 is necessary: this run uses the existing trace only
 
 1. Get HPC access. Students cannot request it. Your advisor requests it with the form on
    https://www.sjsu.edu/cmpe/current-students/hpc.php.
-2. Put the bug fixes on the branch that the cluster clones. `config.sh` lists the fix commits
-   (`REQUIRED_COMMITS`): `ae78a40` (on `main`) and `d7d5603` (CHO FR2 TTT, DDQN rows without a gNB;
-   on `fix/cho-ttt-and-no-cell-row`, not yet on `main` on 2026-11-28). Setup and the report say if one is missing.
-3. Push `main` and this branch to GitHub.
+2. The cluster clones `main`. `config.sh` lists the fix commits that the run must contain
+   (`REQUIRED_COMMITS`): `ae78a40` and `d7d5603` (CHO FR2 TTT, DDQN rows without a gNB). Both are on
+   `main` since 2026-11-28. Setup and the report say if one is missing.
+3. Push `main` to GitHub.
 4. Copy the trace to the cluster. It is not in git. Connect to the campus network or VPN first:
 
    ```bash
@@ -72,7 +72,7 @@ The results branch is pushed from the cluster. On the login node:
 ```bash
 ssh <SJSU_ID>@coe-hpc1.sjsu.edu
 git clone git@github.com:ShangchenHsieh/Research.git ~/Research
-cd ~/Research && git switch feat/hpc-baseline-pipeline
+cd ~/Research
 git config user.name "<name>"; git config user.email "<e-mail>"
 cd experiments/2026-11-28-hpc-baselines
 echo 'MAIL_USER=<you>@sjsu.edu' > config.local.sh      # not committed
