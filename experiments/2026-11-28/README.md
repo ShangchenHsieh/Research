@@ -132,7 +132,7 @@ Laptop with 4 parallel runs (8 GB VM): ≈ 20 h per realization. Cluster: needs 
 
 ### Generation driver
 
-`scripts/generate_realization.py --dataset <zenodo>/dataset --out data/hetnet-R1-seed3000 --base-seed 3000 --jobs 4`
+`scripts/generate_realization.py --dataset <zenodo>/dataset --out datasets/hetnet-R1-seed3000 --base-seed 3000 --jobs 4`
 runs only the ns-3 part (not `main.py`, which would also replay all algorithms and train the DDQN on the
 released schedule). Zenodo layout (`<ue>/<gnb>/traces.csv`, `parameters.json` with the new `seed`),
 `generation_log.csv`, restartable (runs go to `<gnb>.partial/` until complete), refuses an `--out` inside the

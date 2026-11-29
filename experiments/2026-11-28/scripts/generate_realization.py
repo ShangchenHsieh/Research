@@ -15,7 +15,7 @@ The base seed must keep UE seeds disjoint from the Zenodo realization (1234 .. 1
 a base of 1235 would give UE 0 the trajectory of Zenodo UE 1.
 
 Usage:
-  python generate_realization.py --dataset <zenodo>/dataset --out data/hetnet-R1-seed3000 \
+  python generate_realization.py --dataset <zenodo>/dataset --out datasets/hetnet-R1-seed3000 \
       --base-seed 3000 [--n-ues 20] [--jobs 4] [--sim-time 1000] [--image 5g-handover-sim:arm]
 """
 from __future__ import annotations
