@@ -1,3 +1,4 @@
+import pytest
 import simulator_3gpp_rel16
 from test_simulator_3gpp import assert_one_latency_penalty_per_handover, make_gnb_trace, serving_cell_sequence
 
@@ -43,3 +44,42 @@ def test_cho_adds_latency_penalty_once_per_handover():
     )
 
     assert_one_latency_penalty_per_handover(result)
+
+
+def test_cho_driver_uses_twice_the_ttt_for_fr2(tmp_path, monkeypatch):
+    # Table 6 and Sec. V-A of the paper: ttt_FR2 = 200 ms = 2 x ttt (100 ms). simulate_user defaults to
+    # 2 x TTT, but the driver passed TTT * 1.0, so every CHO run used 100 ms for FR2.
+    import simulator_3gpp_rel16 as cho
+
+    class StopAfterFirstUe(Exception):
+        pass
+
+    seen = {}
+
+    def fake_simulate_user(*args):
+        seen["TTT"], seen["Hys_FR2"], seen["TTT_FR2"] = args[8], args[13], args[14]
+        raise StopAfterFirstUe
+
+    class SynchronousPool:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def apply_async(self, func, args=(), kwds=None):
+            func(*args, **(kwds or {}))
+
+    monkeypatch.setattr(cho, "simulate_user", fake_simulate_user)
+    monkeypatch.setattr(cho.mp, "Pool", SynchronousPool)
+    with pytest.raises(StopAfterFirstUe):
+        cho.simulate_3gpp_cho_handover(nUEs=1, traces_sim_folder=str(tmp_path), nGnbs=2, Hys=5, A3Offset=3,
+                                       NrMeasureInt=0.1, interval=0.1, DECISION_PARAMETER="Rsrp", TTT=0.1,
+                                       penalty_time=0.1, intervals=[0.1], simDataframes=[[]], scenario={},
+                                       packetSize=1000, penalty_dict={"Latency": 0.02}, bands=["FR2", "FR1"])
+    assert seen["TTT"] == pytest.approx(0.1)
+    assert seen["TTT_FR2"] == pytest.approx(0.2)
+    assert seen["Hys_FR2"] == pytest.approx(6.0)

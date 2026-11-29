@@ -366,6 +366,22 @@ class Environment:
             return reward
     
     
+    NO_GNB_ZERO_COLUMNS = ("TxBytes", "TxPackets", "RxBytes", "RxPackets", "LatencySum", "LatencyLast", "JitterSum",
+                           "LostPackets", "TxPacketsDiff", "TxBytesDiff", "RxPacketsDiff", "RxBytesDiff",
+                           "LostPacketsDiff", "Throughput")
+
+    def __no_gnb_row(self, ue, i):
+        """Trace row of a UE without a serving gNB: time and position from gNB 0's row, no data, no
+        RSRP. The released code read dataframes[-1] (the last gNB) here."""
+        row = get_gnb_data(0, self.dataframe[ue], i).copy()
+        for column in self.NO_GNB_ZERO_COLUMNS:
+            if column in row:
+                row[column] = 0
+        for column in ("Rsrp", "Distance"):
+            if column in row:
+                row[column] = float("nan")
+        return row
+
     def get_internal_actions(self):
         if self.isRecordingTraces:
             self.actions.append(self.connections.copy())
@@ -382,11 +398,14 @@ class Environment:
         i = 0        
         for a in self.actions:
             for ue in range(len(a)):
-                trace = get_gnb_data(a[ue],self.dataframe[ue],i)
-                trace = trace.copy()
+                if a[ue] == -1:
+                    trace = self.__no_gnb_row(ue, i)
+                else:
+                    trace = get_gnb_data(a[ue],self.dataframe[ue],i)
+                    trace = trace.copy()
                 previous_actions = self.actions[i-1] if i > 0 else None
                 # adapt the trace to the format of the traces
-                trace["GNodeB"] =a[ue]
+                trace["GNodeB"] = a[ue] if a[ue] != -1 else float("nan")
                 # rename the LatencySum column to Latency
                 trace = trace.rename({"LatencySum": "Latency"})
                 # rename the JitterSum column to Jitter
@@ -409,7 +428,9 @@ class Environment:
                 trace = trace.rename({"LostPacketsDiff": "LostPackets"})
                 previous_trace = self.traces[ue][-1] if len(self.traces[ue]) > 0 else None
                 previous_handover = previous_trace["Handovers"] if previous_trace is not None else 0
-                is_handover = previous_actions is not None and previous_actions[ue] != a[ue]
+                # A change from no gNB (-1) is the first attach, not a handover (as in A3).
+                is_handover = (previous_actions is not None and previous_actions[ue] != a[ue]
+                               and previous_actions[ue] != -1)
                 if is_handover:
                     self.handover_timer[ue] = self.penalty_time
                 if self.handover_timer[ue] > 0:

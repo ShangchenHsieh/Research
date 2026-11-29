@@ -86,3 +86,56 @@ Notes:
 - `T_int` sweep {0, 20, 50, 100} ms and `min_stay` ablation (issue list, Tier 2).
 - The training environment applies the penalty to one row that stands for 10 s of trace (stride 100);
   see issue 3, time-step mismatch. Not changed.
+
+## Follow-up (same day): CHO FR2 TTT, no-cell DDQN rows, ns-3 timing for new realizations
+
+Branch `fix/cho-ttt-and-no-cell-row`.
+
+### Bug fixes
+
+| Bug | Change | Test |
+|---|---|---|
+| CHO FR2 TTT [code], [paper] | `simulate_3gpp_cho_handover` passed `TTT * 1.0` for FR2; Table 6 and Sec. V-A give 200 ms = 2 × TTT (`simulate_user`'s default and comments already said 2×). Now 2 × TTT. | `test_cho_driver_uses_twice_the_ttt_for_fr2` (failed: 0.1 ≠ 0.2) |
+| DDQN row without a gNB [code] | `get_traces` read `dataframes[-1]` (gNB 7) for a UE with action −1 and wrote `GNodeB = -1`. Now GNodeB NaN, zero data, NaN RSRP/distance (as A3 writes it); the first attach from −1 is not a handover. | `test_trace_row_without_a_serving_gnb_has_no_data` (failed) |
+
+Tests: `tests/` 151 passed, `tests_tf/` 11 passed.
+
+Smoke (`run_smoke.sh A C`, previous outputs kept as `outputs/*-6de1945`):
+- DDQN C: all non-PNG/H5 outputs byte-identical to 6de1945 (no −1 rows in this run).
+- Replay A: A3, SBGH, ideal-SBGH byte-identical; only CHO changed. CHO handovers to FR2 microcells (gNB 0–5)
+  now execute 0.1 s later (e.g. UE-0 15.1 → 15.2 s, 177.2 → 177.3 s); handovers to the FR1 macrocell
+  (gNB 6) unchanged (431.5 s, 432.4 s). Counts unchanged (7 and 16). CHO score 92312.14 → 92280.04.
+
+### ns-3 cost of a new mobility realization
+
+`scripts/time_ns3_run.sh <out> <simTime> <seed> <gnb>` runs one UE × gNB in the `5g-handover-sim:arm` image
+(built 2026-10-20; its `sim.cc` has the same MD5 as the repo) with the Zenodo `parameters.json` values.
+Outputs in `outputs/ns3-timing/` (not committed). Apple Silicon, Docker VM 10 CPUs / 8 GB.
+
+- **Reproduction [data]:** seed 1234, gNB 0, 20 s: all 200 rows identical to `dataset/0/0/traces.csv`
+  (position, distance, RSRP, Rx/Tx bytes, latency).
+- **Mobility seed [code]:** `sim.cc:1021–1022` seeds both `RngSeedManager` and C `srand`; `rand()` picks the
+  spawn corner, path and speed. `main.py:122`: UE u uses seed `base + u`. The Zenodo UEs use 1234–1253, so a new
+  base must be ≥ 20 away (base 1235 would give UE 0 the trajectory of Zenodo UE 1).
+
+| Run (seed 3000, 1000 s, 2 runs in parallel) | Wall time | Peak RSS | Rows |
+|---|---|---|---|
+| UE 0, gNB 0 | 27.1 min | 1.53 GB | 10,000 |
+| UE 0, gNB 4 | 35.3 min | 1.57 GB | 10,000 |
+
+Short single runs: 20 s → 31 s, 50 s → 66 s (wall time per simulated second rises with gNB and run length).
+Seed 3000 shares one trajectory across gNB runs and differs from Zenodo UE 0; RSRP and throughput ranges are similar.
+
+Estimate for one realization (20 UEs × 8 gNBs = 160 runs): ≈ 83 CPU-hours; R1 + R2 ≈ 165 CPU-hours.
+Laptop with 4 parallel runs (8 GB VM): ≈ 20 h per realization. Cluster: needs an amd64 build of `dockerfile`
+(the local image is arm64) converted to Apptainer, and the seed-1234 reproduction check repeated on it.
+
+### Generation driver
+
+`scripts/generate_realization.py --dataset <zenodo>/dataset --out data/hetnet-R1-seed3000 --base-seed 3000 --jobs 4`
+runs only the ns-3 part (not `main.py`, which would also replay all algorithms and train the DDQN on the
+released schedule). Zenodo layout (`<ue>/<gnb>/traces.csv`, `parameters.json` with the new `seed`),
+`generation_log.csv`, restartable (runs go to `<gnb>.partial/` until complete), refuses an `--out` inside the
+dataset and a base seed that overlaps the Zenodo seeds.
+Test (2 UEs × 8 gNBs, 2 s): 16 runs OK; rerun skips all 16; base 1240 refused; UE 0 / gNB 0 equals the
+1000 s timing run on all rows except `LostPackets` in the final row (packets in flight at teardown count as lost).

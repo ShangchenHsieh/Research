@@ -304,3 +304,19 @@ def test_trace_columns_keep_the_released_order(scenario):
     trace = record_switch(make_switching_env(scenario, {"Latency": 0.020}, 0.1))
     assert list(trace.columns[-5:]) == ["RxPacketsAcc", "RxBytesAcc", "TxPacketsAcc", "TxBytesAcc", "Handovers"]
     assert trace["Handovers"].tolist() == [0, 1, 1, 1]
+
+
+def test_trace_row_without_a_serving_gnb_has_no_data(scenario):
+    # Released code: get_gnb_data(-1, ...) read dataframes[-1], i.e. the last gNB's row, for a UE
+    # without a gNB, and wrote GNodeB = -1 (simulate_user_restricted then read gnbResults_list[-1]).
+    # Now: GNodeB NaN and zero data, as A3 writes it; the first attach is not a handover.
+    env = make_switching_env(scenario, {"Latency": 0.020}, 0.1)
+    env.start_trace_recording()
+    env.actions = [[-1], [1], [1]]
+    trace = env.get_traces()[0]
+    assert pd.isna(trace["GNodeB"].iloc[0])
+    assert trace["Throughput"].iloc[0] == 0 and trace["RxBytesDiff"].iloc[0] == 0 and trace["Latency"].iloc[0] == 0
+    assert pd.isna(trace["Rsrp"].iloc[0])
+    assert trace["GNodeB"].iloc[1] == 1 and trace["Throughput"].iloc[1] == 20.0e6
+    assert trace["Latency"].iloc[1] == pytest.approx(0.01)  # no handover penalty for the first attach
+    assert trace["Handovers"].tolist() == [0, 0, 0]

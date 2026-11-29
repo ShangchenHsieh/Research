@@ -338,7 +338,9 @@ def simulate_3gpp_cho_handover(nUEs=False, debug=False, traces_sim_folder=str, n
     if Hys_FR2 is None:
         Hys_FR2 = 6.0
     if TTT_FR2 is None:
-        TTT_FR2 = TTT * 1.0  
+        # Table 6 / Sec. V-A of the paper: ttt_FR2 = 200 ms = 2 x ttt. The released driver used 1 x TTT,
+        # unlike simulate_user's default and its comments.
+        TTT_FR2 = TTT * 2.0
     
     logging.info(f"=== Simulating 3GPP Rel-16 CHO (Conditional Handover) ===")
     logging.info(f"Bands configuration: {bands}")
