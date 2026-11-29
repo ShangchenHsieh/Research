@@ -23,9 +23,20 @@ tests ──┬──> train array (DDQN, one task per N) ──> DDQN frozen-te
 | 4 | `slurm/baseline_array.sbatch` | A3 (Rel-15), CHO (Rel-16), SBGH, ideal-SBGH for each N, with the unmodified `main.py --trace`. Runs in parallel with stages 2–3. |
 | 5 | `slurm/finalize.sbatch` | Checks every task. Writes the summary, the tarball and the results branch. Sends the e-mail. |
 
-Settings are in `config.sh`. Defaults: N = 1…20, seed 0, released latency cost (+20 ms, the paper's).
-To add the 20 ms interruption cost, set `COSTS=(latency interruption)`. To add seeds, set
-`TRAIN_SEEDS=(0 1 2)`. Then submit again. Finished tasks are not repeated.
+Settings are in `config.sh`. Defaults: N = 1…20, seed 0, and two handover costs. Each cost is one
+full run of all five algorithms (A3, CHO, SBGH, ideal-SBGH, DDQN):
+
+| `COSTS` value | Effect on the handover row (0.1 s) | Notes |
+|---|---|---|
+| `latency` | mean latency + 20 ms; throughput unchanged | released code; comparable with the paper |
+| `interruption` | no data for T = 20 ms: throughput × 0.8, latency + 2 ms (buffered packets) | the DDQN reward uses the reduced throughput |
+
+Source: `utils.handover_penalty` / `apply_penalty`; `main.py:289` passes one cost to all five algorithms.
+Caveat [ours]: in DDQN training one row stands for 10 s (stride 100), but the penalty is applied as for a
+0.1 s row (issue 3, time-step mismatch), so the interruption cost is stronger in training than in the test.
+
+Tasks: 40 train, 40 DDQN frozen-test, 40 baseline. To add seeds, set `TRAIN_SEEDS=(0 1 2)` and submit
+again. Finished tasks are not repeated.
 
 ## Software that setup installs
 

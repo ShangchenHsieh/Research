@@ -18,7 +18,11 @@ ENV_PREFIX="$SW_DIR/env"          # Python 3.12 + requirements-hpc.txt
 # ---- Run design ----
 N_LIST=($(seq 1 20))              # numbers of UEs, as in the paper's Figs. 7-9 [paper, Sec. V]
 TRAIN_SEEDS=(0)                   # DDQN seed(s)
-COSTS=(latency)                   # handover cost: latency = released +20 ms (paper). Add "interruption" for the option.
+# Handover cost; each value is one full run of ALL algorithms (A3, CHO, SBGH, ideal-SBGH, DDQN):
+#   latency      released code / paper: +20 ms on the handover row's mean latency; throughput unchanged
+#   interruption no data for HO_INTERRUPTION s: handover row throughput x (1 - T/0.1 s), latency + 2 ms;
+#                the DDQN reward uses the reduced throughput (utils.apply_penalty)
+COSTS=(latency interruption)
 HO_INTERRUPTION=0.020             # interruption time (s), only for COSTS=interruption
 EPISODES=900                      # paper schedule [paper, Sec. V-A]
 TRAIN_STRIDE=100
