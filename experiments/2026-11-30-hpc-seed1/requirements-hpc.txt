@@ -1,0 +1,10 @@
+# Versions of the Mac environment of the 2026-11-28 smoke tests (experiments/2026-11-01/.venv-tf).
+# CPU-only use; no CUDA/TensorRT packages (the repo's requirements.txt has them for the Docker image).
+tensorflow==2.16.1
+keras==3.3.3
+pandas==2.2.2
+numpy==1.26.4
+matplotlib==3.8.4
+h5py==3.11.0
+PyYAML==6.0.3
+pytest==9.2.0
