@@ -43,15 +43,15 @@ T_BASELINE=12:00:00               # A3, CHO, SBGH, ideal-SBGH, one N
 T_FINAL=04:00:00
 CPUS_TRAIN=2
 CPUS_BASELINE=8
-MEM_TRAIN=16G
-MEM_BASELINE=32G
-ARRAY_MAX_PARALLEL=40             # at most this many tasks of one array run at once
+MEM_TRAIN=8G
+MEM_BASELINE=16G
+ARRAY_MAX_PARALLEL=20             # at most this many tasks of one array run at once
 
 # ---- Results ----
 GIT_REMOTE="${GIT_REMOTE:-origin}"
 RESULTS_BRANCH_PREFIX="results/hpc-baselines"
 GIT_MAX_FILE_MB=25                # larger files go only into the tarball
-GIT_MAX_TOTAL_MB=600              # publish stops if the selection is larger
+GIT_MAX_TOTAL_MB=700              # publish stops if the selection is larger
 MAKE_TARBALL=1                    # all outputs (also weights and per-interval CSVs) as .tar.gz
 TARBALL_DIR="${TARBALL_DIR:-$HOME/hosim-results}"   # outside the repo; copy it to the Mac with scp
 
