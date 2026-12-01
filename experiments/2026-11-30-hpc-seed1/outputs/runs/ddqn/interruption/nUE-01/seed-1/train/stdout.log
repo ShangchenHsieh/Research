@@ -1,0 +1,4 @@
+DDQN: 1 UEs, 900 episodes, train stride 100, online evaluation, seed 1; log: /scratch/home/shsieh/Research/experiments/2026-11-30-hpc-seed1/outputs/runs/ddqn/interruption/nUE-01/seed-1/train/train_ddqn.log
+/scratch/home/shsieh/hosim-sw/env/lib/python3.12/site-packages/keras/src/layers/core/dense.py:87: UserWarning: Do not pass an `input_shape`/`input_dim` argument to a layer. When using Sequential models, prefer using an `Input(shape)` object as the first layer in the model instead.
+  super().__init__(activity_regularizer=activity_regularizer, **kwargs)
+DDQN finished in 815.2 s -> /scratch/home/shsieh/Research/experiments/2026-11-30-hpc-seed1/outputs/runs/ddqn/interruption/nUE-01/seed-1/train/results/DDQN; handover metrics: /scratch/home/shsieh/Research/experiments/2026-11-30-hpc-seed1/outputs/runs/ddqn/interruption/nUE-01/seed-1/train/results/handover-metrics.csv

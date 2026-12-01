@@ -1,0 +1,21 @@
+Corrected-baseline run report, 2026-12-01T05:17:07Z, host node37.cluster
+Code: main d28c03e
+# submitted 2026-11-30T22:04:51Z code 258cb9e
+J_TESTS=626352
+J_TRAIN=626353
+J_DTEST=626354
+J_BASE=626355
+J_FIN=626356
+
+Task check (problems first, at most 10 per stage; MISSING = never ran or was killed):
+  train: 40/40 ok
+  ddqntest: 40/40 ok
+  baseline: 40/40 ok
+Logs: /scratch/home/shsieh/Research/experiments/2026-11-30-hpc-seed1/outputs/logs/
+
+[summarize] 240 run rows -> /scratch/home/shsieh/Research/experiments/2026-11-30-hpc-seed1/outputs/summary
+Tarball: /scratch/home/shsieh/hosim-results/hpc-baselines-full-20261130-2126.tar.gz (3.4G)
+
+[select] keep 1453 files, 648.6 MB
+[select] leave out 9900 files (13224.7 MB): weights/time series
+[select] leave out 80 files (99.1 MB): raw trace/step log

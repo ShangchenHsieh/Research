@@ -1,0 +1,32 @@
+DDQN: 20 UEs, loaded from /scratch/home/shsieh/Research/experiments/2026-11-30-hpc-seed1/outputs/runs/ddqn/interruption/nUE-20/seed-1/train/results/DDQN/train_results, frozen evaluation, seed 1; log: /scratch/home/shsieh/Research/experiments/2026-11-30-hpc-seed1/outputs/runs/ddqn/interruption/nUE-20/seed-1/test-frozen/train_ddqn.log
+/scratch/home/shsieh/hosim-sw/env/lib/python3.12/site-packages/keras/src/layers/core/dense.py:87: UserWarning: Do not pass an `input_shape`/`input_dim` argument to a layer. When using Sequential models, prefer using an `Input(shape)` object as the first layer in the model instead.
+  super().__init__(activity_regularizer=activity_regularizer, **kwargs)
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/simulator_common.py:35: RuntimeWarning: invalid value encountered in scalar divide
+  latency_sum = latency_sum / throughput_sum
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: invalid value encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: divide by zero encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+/scratch/home/shsieh/Research/5g-handover-sim/handover-simulator/src/occupation.py:35: RuntimeWarning: invalid value encountered in scalar divide
+  average_system_waiting_time = 1.0 / serving_rate + (occupation / (2.0 * serving_rate * (1 - occupation)))
+DDQN finished in 2503.1 s -> /scratch/home/shsieh/Research/experiments/2026-11-30-hpc-seed1/outputs/runs/ddqn/interruption/nUE-20/seed-1/test-frozen/results/DDQN; handover metrics: /scratch/home/shsieh/Research/experiments/2026-11-30-hpc-seed1/outputs/runs/ddqn/interruption/nUE-20/seed-1/test-frozen/results/handover-metrics.csv

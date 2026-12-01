@@ -1,0 +1,5 @@
+algorithm,ue,duration_s,handovers,handovers_per_ue_per_min,pingpongs,pingpong_share,dwell_median_s,dwell_p10_s
+DDQN,UE-0,1000.0,472,28.32,264,0.559322033898305,0.1,0.1
+DDQN,UE-1,1000.0,2867,172.02,2699,0.9414021625392396,0.1,0.1
+DDQN,UE-2,1000.0,803,48.18,767,0.9551681195516812,0.1,0.1
+DDQN,all,3000.0,4142,82.84,3730,0.9005311443746982,0.1,0.1
