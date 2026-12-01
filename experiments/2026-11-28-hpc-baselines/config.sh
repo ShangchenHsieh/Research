@@ -51,7 +51,7 @@ ARRAY_MAX_PARALLEL=20             # at most this many tasks of one array run at 
 GIT_REMOTE="${GIT_REMOTE:-origin}"
 RESULTS_BRANCH_PREFIX="results/hpc-baselines"
 GIT_MAX_FILE_MB=25                # larger files go only into the tarball
-GIT_MAX_TOTAL_MB=700              # publish stops if the selection is larger
+GIT_MAX_TOTAL_MB=800              # publish stops if the selection is larger
 MAKE_TARBALL=1                    # all outputs (also weights and per-interval CSVs) as .tar.gz
 TARBALL_DIR="${TARBALL_DIR:-$HOME/hosim-results}"   # outside the repo; copy it to the Mac with scp
 
