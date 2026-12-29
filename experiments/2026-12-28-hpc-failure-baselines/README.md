@@ -64,7 +64,8 @@ if a run is missing or a check fails; the last section of `summary.md` lists the
 
 1. No stay is shorter than the minimum stay.
 2. Before 300 s, each rule makes the same decisions in `fault300` and `normal`.
-3. After the failure, a failed cell delivers at most about 1 % of the normal rate.
+3. After the failure, a failed cell delivers at most 11 Mbit/s in any 0.1 s row (1 % of the largest burst in the trace,
+   979 Mbit/s, plus rounding).
 
 ## Limits
 

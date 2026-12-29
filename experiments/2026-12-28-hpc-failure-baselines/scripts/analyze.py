@@ -28,6 +28,11 @@ STYLE = {"A3": ("#257de0", "-"), "CHO": ("#f47230", "-"), "SBGH": ("#00b894", "-
          "online-hold0": ("#ee7fac", "-"), "frozen-hold0": ("#ee7fac", "--"), "frozen-hold100": ("#7d4a9e", "--")}
 
 
+# Largest rate of a failed cell in one row: 1 % of the largest row rate of the trace (979 Mbit/s, a burst after a
+# gap; the usual rate is below 400 Mbit/s), plus rounding. A working cell gives hundreds of Mbit/s.
+MAX_FAILED_CELL_MBPS = 11.0
+
+
 def label(policy: str, interval: float) -> str:
     if "-hold" not in policy:
         return policy
@@ -131,7 +136,7 @@ def main() -> None:
                     continue
                 after = s["time"] > ft + EPS
                 peak = s["thr_ideal"][bad & after]
-                if len(peak) and peak.max() > 0.011 * 400:
+                if len(peak) and peak.max() > MAX_FAILED_CELL_MBPS:
                     problems.append(f"{name}: a failed cell delivers {peak.max():.1f} Mbit/s after the failure")
                 if ft > 0 and (rule, seed) in gnb_normal:
                     before = ~after
