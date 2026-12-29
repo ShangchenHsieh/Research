@@ -20,7 +20,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from failure_metrics import EPS, forward_mean, run_metrics, time_to_pass
+from failure_metrics import EPS, align_rows, forward_mean, run_metrics, time_to_pass
 
 BASE = {"3GPP_A3": "A3", "3GPP_REL16_CHO": "CHO", "SBGH": "SBGH", "ideal-SBGH": "ideal-SBGH"}
 # Colors of 2026-11-28-hpc-baselines/scripts/summarize_results.py (validated palette); DDQN series differ by style.
@@ -58,7 +58,7 @@ def load(results: Path, algo: str) -> tuple[dict, dict] | None:
     if not (d / "series.npz").is_file() or not (d / "scenario-score.txt").is_file():
         return None
     with np.load(d / "series.npz") as z:
-        s = {k: z[k] for k in z.files}
+        s = align_rows({k: z[k] for k in z.files}, algo)
     m = {"score": float((d / "scenario-score.txt").read_text().split()[0])}
     h = pd.read_csv(results / "handover-metrics.csv")
     h = h[(h["algorithm"] == algo) & (h["ue"] == "all")].iloc[0]

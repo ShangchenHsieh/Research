@@ -17,6 +17,17 @@ import numpy as np
 EPS = 1e-6
 
 
+LATE_BY_ONE_ROW = ("3GPP_A3", "3GPP_REL16_CHO")
+
+
+def align_rows(s: dict, algo: str) -> dict:
+    """A3 and CHO (simulator_3gpp.py, simulator_3gpp_rel16.py) write the cell and the data of row i into row i + 1.
+    SBGH and the DDQN write them into row i. Move the A3 and CHO rows back by one; the last row is repeated."""
+    if algo not in LATE_BY_ONE_ROW:
+        return s
+    return {k: v if k == "time" else np.concatenate([v[:, 1:], v[:, -1:]], axis=1) for k, v in s.items()}
+
+
 def forward_mean(x: np.ndarray, w: int) -> np.ndarray:
     """Mean of x[..., k : k + w] for each k with a complete window."""
     c = np.cumsum(np.concatenate([np.zeros((*x.shape[:-1], 1)), x], axis=-1), axis=-1, dtype=np.float64)

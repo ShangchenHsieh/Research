@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from failure_metrics import run_metrics, time_to_pass
+from failure_metrics import align_rows, run_metrics, time_to_pass
 from make_fault_trace import apply_fault
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/make_fault_trace.py"
@@ -122,3 +122,10 @@ def test_time_to_pass():
     x[0, 1000:] = 20.0
     assert time_to_pass(x, ref, t, 50.0) == pytest.approx(35.0)  # 15 s at 0 and 15 s at 20 Mbit/s
     assert np.isinf(time_to_pass(np.zeros((1, 2000)), ref, t, 50.0))
+
+
+def test_a3_and_cho_rows_move_back_by_one():
+    s = {"time": np.arange(4.0), "gnb": np.array([[-1, 2, 2, 5]]), "thr": np.array([[0.0, 7, 8, 9]])}
+    a = align_rows(s, "3GPP_A3")
+    assert a["gnb"].tolist() == [[2, 2, 5, 5]] and a["thr"].tolist() == [[7, 8, 9, 9]] and (a["time"] == s["time"]).all()
+    assert align_rows(s, "SBGH") is s

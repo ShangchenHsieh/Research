@@ -67,6 +67,12 @@ if a run is missing or a check fails; the last section of `summary.md` lists the
 3. After the failure, a failed cell delivers at most 11 Mbit/s in any 0.1 s row (1 % of the largest burst in the trace,
    979 Mbit/s, plus rounding).
 
+## Row alignment
+
+The A3 and CHO code writes the cell and the data of a 0.1 s row into the next row [code]. SBGH and the DDQN do not.
+The analysis moves the A3 and CHO rows back by one (`align_rows`). The simulator, the `score` and the
+handover metrics do not change. Without this step, A3 and CHO show one healthy row after the failure.
+
 ## Limits
 
 - One trace: the DDQN was trained on a sample of the trace that is also the test trace, as in November.
